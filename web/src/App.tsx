@@ -3,6 +3,7 @@ import { RefreshCw, WifiOff } from 'lucide-react'
 import { AboutSheet, DiffSheet, ExportSheet } from './Extras'
 import { FilterSheet } from './Filters'
 import { LessonSheet, SearchSheet } from './Lookup'
+import { Onboarding } from './Onboarding'
 import { ProfilePicker, SavedProfiles } from './Profiles'
 import { SessionSheet } from './SessionSheet'
 import { Settings, TimeSheet, type Panel } from './Settings'
@@ -75,7 +76,7 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
     return focusDate(validDate(requested) ? requested : now.date, config, filters.p)
   })
   const [settings, setSettings] = useState(false)
-  const [panel, setPanel] = useState<Panel | undefined>(active ? undefined : 'profile')
+  const [panel, setPanel] = useState<Panel | 'tour' | undefined>(active ? undefined : 'profile')
   const [layers, setLayers] = useState<Layer[]>([])
   const [participants, setParticipants] = useState<Target[]>()
   const [toSave, setToSave] = useState<Filters>()
@@ -135,7 +136,10 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
   }
   function close() { setPanel(undefined); setToSave(undefined) }
   function choose(f: Filters) {
+    // Check before update writes active. A returning user can have bookmarks but no default profile.
+    const welcome = !active && !load('tourDone', false) && load('active', null) === null && load('profiles', null) === null
     update(f); close(); setSettings(false)
+    if (welcome) setPanel('tour')
     window.scrollTo(0, 0)
   }
   const closePicker = active ? close : () => choose(filters)
@@ -176,7 +180,9 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
     {panel === 'calendar' && <ExportSheet {...{ data, slots, filters, close }} />}
     {panel === 'diff' && <DiffSheet {...{ snapshot, filters, close }} />}
     {panel === 'time' && <TimeSheet time={time} change={changeTime} close={close} />}
-    {panel === 'about' && <AboutSheet data={data} url={shareUrl(filters, date, tauri ? import.meta.env.VITE_DATA_BASE_URL : undefined).href} close={close} />}
+    {panel === 'about' && <AboutSheet data={data} url={shareUrl(filters, date, tauri ? import.meta.env.VITE_DATA_BASE_URL : undefined).href}
+      close={close} replay={() => { setSettings(false); setPanel('tour') }} />}
+    {panel === 'tour' && <Onboarding close={() => { save('tourDone', true); close() }} />}
     {panel === 'rooms' && <Rooms {...{ data, date, now, preview, close }} />}
     {panel === 'windows' && <Windows {...{ data, date, now, preview, close }} selected={participants ?? []} setSelected={setParticipants} />}
     {layers.map((layer, depth) => 'slot' in layer

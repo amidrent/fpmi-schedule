@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowRight, ExternalLink, Share2 } from 'lucide-react'
+import { ArrowRight, ExternalLink, RotateCcw, Share2 } from 'lucide-react'
 import { matches, type Filters } from './lib/filters'
 import { calendar, downloadCalendar } from './lib/ics'
 import type { Diff, MutableField, Schedule, Slot, Snapshot } from './lib/model'
@@ -8,7 +8,7 @@ import { groupSummary, numberLabel } from './lib/agenda'
 import { cleanName, profileLabel, subjectChoices } from './lib/profiles'
 import { Row, Segments, Sheet } from './ui'
 
-export function AboutSheet({ data, url, close }: { data: Schedule; url: string; close: () => void }) {
+export function AboutSheet({ data, url, close, replay }: { data: Schedule; url: string; close: () => void; replay: () => void }) {
   const [status, setStatus] = useState('')
   async function share() {
     try {
@@ -25,6 +25,7 @@ export function AboutSheet({ data, url, close }: { data: Schedule; url: string; 
     <p>{numberLabel(data.slots.length, 'занятие', 'занятия', 'занятий')} за {data.semesterConfig.year} учебный год</p>
     <p className="note">Обновлено {new Date(data.generatedAt).toLocaleString('ru-RU', { timeZone: 'Europe/Minsk', dateStyle: 'long', timeStyle: 'short' })}</p>
     <a className="row" href={data.semesterConfig.folderUrl} target="_blank" rel="noreferrer">Открыть источник <ExternalLink size={18} /></a>
+    <Row icon={RotateCcw} click={replay}>Пройти обучение заново</Row>
     <Row icon={Share2} click={share}>Поделиться расписанием</Row>
     <p role="status" className="note">{status}</p>
     {status && <input className="well" aria-label="Ссылка" value={url} readOnly onFocus={e => e.target.select()} />}

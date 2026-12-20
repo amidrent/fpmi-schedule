@@ -32,8 +32,8 @@ export function trackViewport() {
   }
 }
 
-export function Modal({ title, children, close, className, dismissOnBackdrop = true }: {
-  title: string; children: ReactNode; close: () => void; className: string; dismissOnBackdrop?: boolean
+export function Modal({ title, children, close, className, describedBy, dismissOnBackdrop = true }: {
+  title: string; children: ReactNode; close: () => void; className: string; describedBy?: string; dismissOnBackdrop?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
@@ -42,7 +42,7 @@ export function Modal({ title, children, close, className, dismissOnBackdrop = t
     dialog.querySelector<HTMLElement>('[data-focus]')?.focus({ preventScroll: true })
     return () => dialog.close()
   }, [])
-  return <dialog ref={ref} role="dialog" aria-modal="true" aria-label={title} className={className}
+  return <dialog ref={ref} role="dialog" aria-modal="true" aria-label={title} aria-describedby={describedBy} className={className}
     onCancel={e => { e.preventDefault(); e.stopPropagation(); close() }}
     onClick={e => { if (dismissOnBackdrop && e.target === ref.current) close() }}>
     {children}

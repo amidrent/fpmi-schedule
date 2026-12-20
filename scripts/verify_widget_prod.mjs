@@ -10,7 +10,8 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const web = resolve(root, 'web')
 const { chromium } = createRequire(resolve(web, 'package.json'))('playwright')
 const output = resolve(root, 'artifacts/widget-screenshots')
-const review = process.argv.includes('--review') && resolve(root, '.sdlc-evidence')
+const evidence = resolve(root, '.sdlc-evidence')
+const review = process.argv.includes('--review') && evidence
 const demo = '?demo=class&c=1&g=12&sg=А'
 const dark = `${demo}&palette=graphite&mode=dark`
 const palettes = [
@@ -35,7 +36,7 @@ async function inspect(page, label) {
     await document.fonts.ready
     await Promise.allSettled(document.getAnimations().map(a => a.finished))
     const scope = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body
-    const boxes = [document.documentElement, scope, ...scope.querySelectorAll('.sheet, .sheet-body, .shell, .agenda, .day-strip, .settings-controls, .row, .widget, .lesson, .segments, .calendar, .month-grid, .preview, .room-grid, .session-levels button, .session-window, .session-schedules, .session-credits')]
+    const boxes = [document.documentElement, scope, ...scope.querySelectorAll('.sheet, .sheet-body, .shell, .agenda, .day-strip, .settings-controls, .row, .widget, .lesson, .segments, .calendar, .month-grid, .preview, .room-grid, .session-levels button, .session-window, .session-schedules, .session-credits, .tour-card, .tour-card header, .tour-card footer')]
     const nativeDate = document.querySelectorAll('input[type=date]').length
     const overflow = Math.max(...boxes.map(el => el.scrollWidth - el.clientWidth))
     const small = [...scope.querySelectorAll('button, a, summary, input, [role=button]')].filter(el => {
@@ -47,7 +48,7 @@ async function inspect(page, label) {
     const onest = [scope, ...scope.querySelectorAll('button, input, h1, h2')].every(el => getComputedStyle(el).fontFamily.startsWith('Onest'))
     const forbidden = document.body.innerText.match(/[·→]/gu) ?? []
     const bodyNums = getComputedStyle(document.body).fontVariantNumeric
-    const badTabular = [...scope.querySelectorAll('h1, h2, .profile-bar, .metric-pill, .dial, .room, button, .calendar, .month-grid span, .session-window *, .session-schedules a, .session-credits :not(.times)')].filter(el =>
+    const badTabular = [...scope.querySelectorAll('h1, h2, .profile-bar, .metric-pill, .dial, .room, button, .calendar, .month-grid span, .session-window *, .session-schedules a, .session-credits :not(.times), .tour-card *')].filter(el =>
       getComputedStyle(el).fontVariantNumeric !== 'proportional-nums').map(el => el.className || el.tagName)
     const badTimes = [...scope.querySelectorAll('.times')].filter(el =>
       !getComputedStyle(el).fontVariantNumeric.includes('tabular-nums')).length
@@ -293,6 +294,115 @@ async function reviewShot(page, name) {
   if (review) await page.screenshot({ path: resolve(review, `${name}.png`), animations: 'disabled' })
 }
 
+async function tourClosed(page) {
+  await page.locator('.tour-dialog').waitFor({ state: 'detached' })
+  assert.equal(await page.locator('dialog[open]').count(), 0)
+  assert.equal(await page.evaluate(() => localStorage.getItem('fpmi:tourDone')), 'true')
+  assert.equal(await page.locator('.masthead > .icon:focus').count(), 1, 'Restore focus to Settings')
+}
+
+const tourTargets = ['.profile-bar', '.carousel', '.dashboard .day-strip', '.actions', '.masthead > .icon']
+async function checkTourStep(page, step, label) {
+  await inspect(page, label)
+  const card = page.locator('.tour-card')
+  assert.equal(await card.locator('small').innerText(), `${step} из 5`)
+  assert.deepEqual(await card.locator('button').allInnerTexts(), [
+    'Пропустить', ...(step > 1 ? ['Назад'] : []), step === 5 ? 'Готово' : 'Далее',
+  ])
+  const metrics = await card.evaluate((el, selector) => {
+    const target = document.querySelector(selector).getBoundingClientRect()
+    const spot = document.querySelector('.tour-spot').getBoundingClientRect()
+    const tip = el.getBoundingClientRect()
+    const { offsetTop, offsetLeft, width, height } = visualViewport
+    const visible = r => r.left >= offsetLeft && r.top >= offsetTop && r.right <= offsetLeft + width && r.bottom <= offsetTop + height
+    return { visible: visible(tip) && visible(target), clipped: el.scrollHeight - el.clientHeight,
+      gap: Math.max(tip.top - target.bottom, target.top - tip.bottom), focused: el.contains(document.activeElement),
+      drift: Math.max(...['left', 'top', 'right', 'bottom'].map(edge => Math.abs(target[edge] - spot[edge]))) }
+  }, tourTargets[step - 1])
+  assert.ok(metrics.visible && !metrics.clipped && metrics.gap > 0 && metrics.focused && metrics.drift < 1,
+    `${label}, step ${step}: ${JSON.stringify(metrics)}`)
+}
+
+async function checkTourViewport(page) {
+  const original = page.viewportSize()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--vvh') === '844px')
+  await checkTourStep(page, 3, 'Tour resized')
+  await page.evaluate(() => { window.scrollBy(0, 32); return new Promise(requestAnimationFrame) })
+  assert.ok(await page.evaluate(() => scrollY > 0))
+  await checkTourStep(page, 3, 'Tour scrolled')
+  await page.setViewportSize(original)
+  await page.waitForFunction(h => document.documentElement.style.getPropertyValue('--vvh') === `${h}px`, original.height)
+  await checkTourStep(page, 3, 'Tour restored')
+}
+
+async function auditTour(create, go, save) {
+  for (const [width, height] of [[390, 844], [320, 568], [1440, 900]]) {
+    const page = await create(width, height, width === 390 ? 2 : 1)
+    const button = name => page.getByRole('button', { name, exact: typeof name === 'string' })
+    const click = name => button(name).click()
+    for (const [palette] of palettes) for (const mode of ['dark', 'light']) {
+      const label = `Tour ${palette}-${mode} ${width}px`
+      const first = palette === 'graphite' && mode === 'dark'
+      const animate = first && width === 390
+      await page.emulateMedia({ reducedMotion: animate ? 'no-preference' : 'reduce' })
+      await go(page, `?demo=class&palette=${palette}&mode=${mode}`)
+      await assertTheme(page, palette, mode)
+      if (first) {
+        await click('А'); await click('12А')
+        assert.equal(await page.evaluate(() => localStorage.getItem('fpmi:tourDone')), null)
+      } else {
+        assert.equal(await page.locator('dialog[open]').count(), 0, 'No automatic replay on reload')
+        await click('Настройки'); await click(/^О приложении/); await click('Пройти обучение заново')
+      }
+      assert.equal(await page.locator('dialog[open]').count(), 1)
+      assert.equal(await page.getByRole('dialog', { name: 'Обучение' }).getAttribute('aria-modal'), 'true')
+      assert.equal(await page.locator('.tour-spot').evaluate(el => parseFloat(getComputedStyle(el).transitionDuration) > 0), animate)
+      const home = await homeState(page)
+      for (let step = 1; step <= 5; step++) {
+        await checkTourStep(page, step, label)
+        const narrowShot = width === 320 && first && step === 3
+        const mobileShot = width === 390 && palette === 'graphite' && (first || step === 1)
+        if (save && (mobileShot || narrowShot)) {
+          const suffix = narrowShot ? '-320' : mode === 'light' ? '-light' : ''
+          await page.screenshot({ path: resolve(evidence, `tour-step${step}${suffix}.png`) })
+        }
+        if (narrowShot) await checkTourViewport(page)
+        if (width === 320 && first && step === 4) {
+          // A WebView can shrink the visual viewport without changing the layout viewport.
+          await page.evaluate(() => {
+            Object.defineProperty(visualViewport, 'height', { configurable: true, value: 464 })
+            Object.defineProperty(visualViewport, 'offsetTop', { configurable: true, value: 36 })
+            visualViewport.dispatchEvent(new Event('resize'))
+          })
+          await checkTourStep(page, 4, 'Tour above keyboard')
+          await page.evaluate(() => {
+            delete visualViewport.height; delete visualViewport.offsetTop
+            visualViewport.dispatchEvent(new Event('resize'))
+          })
+          await checkTourStep(page, 4, 'Tour after keyboard')
+        }
+        if (animate && step === 1) {
+          await page.keyboard.press('Tab'); assert.ok(await button('Пропустить').evaluate(el => document.activeElement === el))
+          await page.keyboard.press('Shift+Tab'); assert.ok(await button('Далее').evaluate(el => document.activeElement === el))
+          await click('Далее'); await click('Назад'); await checkTourStep(page, 1, 'Back to first step')
+        }
+        await click(step === 5 ? 'Готово' : 'Далее')
+      }
+      await tourClosed(page)
+      assert.deepEqual(await homeState(page), home)
+    }
+    if (width === 320) {
+      await go(page, '?demo=weekend')
+      await click('Настройки'); await click(/^О приложении/); await click('Пройти обучение заново')
+      await click('Далее'); await checkTourStep(page, 2, 'Tour with a tall weekend card')
+      await page.locator('.tour-dialog').evaluate(el => el.requestClose()); await tourClosed(page)
+    }
+    await page.context().close()
+  }
+  console.log('Tour: 5 steps x 4 palettes x 2 modes x 3 widths, replay, Back, focus, motion, viewport, 0px clipping/overlap, unchanged home: PASS')
+}
+
 async function auditPreview(create, go, schedule) {
   const page = await create(390, 844, 2)
   await page.addInitScript(() => {
@@ -307,7 +417,9 @@ async function auditPreview(create, go, schedule) {
   const title = () => dialog.getAttribute('aria-label')
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('fpmi:profiles')))
   await go(page, '?demo=class&palette=graphite&mode=dark')
-  await click('А'); await click('12А'); await click('Настройки'); await click(/^Сохранённые профили/)
+  await click('А'); await click('12А'); assert.equal(await title(), 'Обучение')
+  await telegramBack(); await tourClosed(page)
+  await click('Настройки'); await click(/^Сохранённые профили/)
   await click('Сохранить профиль'); await click('При запуске: 1 курс, 12А'); await click('Закрыть'); await click('Назад')
   const home = await homeState(page)
   assert.ok(home.home && home.active && home.profile === '1 курс, 12А')
@@ -492,7 +604,7 @@ async function auditCampus(create, go, schedule) {
   for (const file of await readdir(src, { recursive: true, withFileTypes: true })) {
     if (!file.isFile()) continue
     const source = await readFile(resolve(file.parentPath, file.name), 'utf8')
-    assert.doesNotMatch(source, /лифт|\b(?:lift|elevator|MapPin)\b|showPicker|type\s*=\s*['"]date['"]/iu, file.name)
+    assert.doesNotMatch(source, /лифт|бронир|бронь|\b(?:booking|lift|elevator|MapPin)\b|showPicker|type\s*=\s*['"]date['"]/iu, file.name)
     if (file.name !== 'tokens.css') assert.doesNotMatch(source, /#[\da-f]{3,8}(?![\w-])/iu, file.name)
   }
   const page = await create(390, 844, 2)
@@ -601,7 +713,7 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
   assert.equal(schedule.slots.length, version.slotCount)
   assert.ok(version.slotCount >= 900)
   if (save) await mkdir(output, { recursive: true })
-  if (review) await mkdir(review, { recursive: true, mode: 0o700 })
+  if (save || review) await mkdir(evidence, { recursive: true, mode: 0o700 })
   console.log(`${new URL(base).pathname} ${version.slotCount} lessons, ${version.contentHash}`)
   const errors = []
   const browser = await chromium.launch({ executablePath: await browserPath() })
@@ -632,6 +744,7 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
         await page.screenshot({ path: resolve(review, `${name}-full.png`), fullPage: true })
       }
     }
+    await auditTour(create, go, save || review)
     const page = await create(390, 844, 2)
     const touch = await page.context().newCDPSession(page)
     async function swipe(target, direction) {
@@ -665,6 +778,8 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     assert.equal(await dialog.locator('.number-grid [aria-pressed=true], .favorites').count(), 0)
     await audit('first-run')
     await click('Б'); await click('1Б')
+    assert.equal(await dialog.getAttribute('aria-label'), 'Обучение')
+    await click('Пропустить'); await tourClosed(page)
     assert.equal(await page.locator('.profile-bar').innerText(), '1 курс, 1Б')
     // Reload the bare URL, not the shared URL written by history.replaceState.
     await go(page, '')
@@ -819,6 +934,8 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     const narrow = await create(320, 760, 1)
     await go(narrow, ''); await inspect(narrow, 'first run 320px')
     await narrow.getByRole('button', { name: 'Закрыть' }).click()
+    await narrow.getByRole('dialog', { name: 'Обучение' }).waitFor()
+    await narrow.keyboard.press('Escape'); await tourClosed(narrow)
     assert.equal(await narrow.locator('.profile-bar').innerText(), 'Весь факультет')
     await go(narrow, ''); await inspect(narrow, 'real-time 320px')
     assert.equal(await narrow.getByRole('dialog').count(), 0)
