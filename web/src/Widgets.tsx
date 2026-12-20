@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { CardOrnament, subjectOrnament } from './CardOrnament'
 import { buildingSuffix, daySummary, followingLesson, lessonCount, lessonMeta, liveMetric, roomLabel, widgetSubject, thisMinute, type Clock } from './lib/agenda'
 import type { Schedule, Slot, Week } from './lib/model'
 import { dayLabel, effective, inTerm, timeLabel } from './lib/time'
@@ -33,6 +34,8 @@ export function Widgets({ data, slots, lessons, date, week, now, open, details }
 }) {
   const live = useMemo(() => liveMetric(slots, data.semesterConfig, now, week), [slots, data, now, week])
   const { slot } = live
+  // Breaks and days without classes may still preview a later slot.
+  const ornament = live.kind === 'break' || 'date' in live ? 'default' : subjectOrnament(slot?.discipline)
   const { longest, campus, end } = daySummary(lessons)
   const next = live.kind === 'live' && date === now.date ? followingLesson(live.slot, lessons) : undefined
   const rooms = useMemo(() => inTerm(now.date, data.semesterConfig)
@@ -42,6 +45,7 @@ export function Widgets({ data, slots, lessons, date, week, now, open, details }
   return <section className="carousel" aria-label="Сводка">
     <button className={`widget surface primary-widget ${live.kind}`}
       onClick={() => slot ? details(slot, 'date' in live && live.date ? live.date : now.date) : open('week')}>
+      <CardOrnament variant={ornament} />
       <span className="widget-top">
         <span className="sr-only">{live.description}</span>
         <Ring value={live.value} progress={live.progress} />
@@ -54,6 +58,7 @@ export function Widgets({ data, slots, lessons, date, week, now, open, details }
       </span>
     </button>
     <button className="widget surface" onClick={() => open('windows')}>
+      <CardOrnament variant="topography" />
       <span className="widget-top">
         <Compass count={lessons.length} />
         <span className="metric-pill">{end ? `до ${end}` : dayLabel(date, 'short')}</span>
@@ -65,6 +70,7 @@ export function Widgets({ data, slots, lessons, date, week, now, open, details }
       </span>
     </button>
     <button className="widget surface availability" onClick={() => open('rooms')}>
+      <CardOrnament variant="blueprint" />
       <span className="widget-top">
         <Ring value={count?.toString() ?? '—'} progress={(count ?? 0) / (data.facets.rooms.length || 1)} />
         <span className="metric-pill">Свободно</span>

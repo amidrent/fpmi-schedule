@@ -18,14 +18,25 @@
 }
 .carousel::-webkit-scrollbar { display: none; }
 .widget {
-  display: flex; flex-direction: column; align-items: stretch; justify-content: space-between; gap: 40px;
+  position: relative; isolation: isolate; overflow: hidden;
+  display: grid; grid-template-rows: 1fr auto; grid-template-columns: minmax(0, 1fr);
   padding: var(--card-pad); min-height: 234px; flex: 0 0 min(74vw, 370px); scroll-snap-align: start; scroll-snap-stop: always;
   text-align: left; --ring-ink: var(--ink-muted);
 }
+.widget > :not(.card-ornament) { position: relative; z-index: 1; }
+/* End at the copy's grid line so even a multi-line title stays on a clean surface. */
+.card-ornament {
+  position: absolute; grid-row-end: 2; top: 0; right: 0; width: min(100%, 320px); height: 100%;
+  pointer-events: none; color: var(--ink-primary); opacity: 0.07;
+  mask-image: linear-gradient(90deg, transparent 88px, currentColor 150px),
+    linear-gradient(currentColor calc(100% - 36px), transparent 100%);
+  mask-composite: intersect;
+}
+.card-ornament[data-ornament='topography'] { opacity: 0.05; stroke-width: 1.35; }
 .widget.primary-widget { flex-basis: min(78vw, 390px); }
 .widget.live, .widget.availability { --ring-ink: var(--status-live); }
 .widget.break { --ring-ink: var(--status-break); }
-.widget-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.widget-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding-bottom: 40px; }
 .metric-pill {
   padding: 8px 14px; border-radius: var(--pill); background: var(--surface-elevated);
   font-size: .875rem; line-height: 1.2; font-weight: 500; text-align: center; text-wrap: balance;
