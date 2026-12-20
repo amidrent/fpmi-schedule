@@ -12,6 +12,7 @@ const { chromium } = createRequire(resolve(web, 'package.json'))('playwright')
 const output = resolve(root, 'artifacts/widget-screenshots')
 const evidence = resolve(root, '.sdlc-evidence')
 const review = process.argv.includes('--review') && evidence
+const mapReview = resolve(root, '.sdlc-review')
 const demo = '?demo=class&c=1&g=12&sg=А'
 const dark = `${demo}&palette=graphite&mode=dark`
 const palettes = [
@@ -163,41 +164,145 @@ async function fullSheetShot(page, name) {
     await page.waitForFunction(h => document.documentElement.style.getPropertyValue('--vvh') === `${h}px`, size.height)
   }
   await resize({ width: viewport.width, height })
+  // The bounded floor plan grows with the viewport until it reaches its height cap.
+  const extra = await sheet.locator('.sheet-body').evaluate(el => el.scrollHeight - el.clientHeight)
+  if (extra && await sheet.locator('.cad-board').count()) await resize({ width: viewport.width, height: height + extra })
   assert.equal(await sheet.locator('.sheet-body').evaluate(el => el.scrollHeight - el.clientHeight), 0)
   const png = await sheet.screenshot({ path: resolve(review, `${name}.png`), animations: 'disabled' })
   console.log(`${name}.png ${png.readUInt32BE(16)}x${png.readUInt32BE(20)}: PASS`)
   await resize(viewport)
 }
 
-async function checkPlanGestures(page) {
-  const canvas = page.locator('.cad-plan')
-  await canvas.evaluate(el => el.scrollIntoView({ block: 'center' }))
-  const box = await canvas.boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2
-  const transform = () => canvas.locator(':scope > g').getAttribute('transform')
+async function framePlan(page) {
+  await page.locator('.map-plan').evaluate(plan => {
+    const body = plan.closest('.sheet-body')
+    body.scrollTop += plan.getBoundingClientRect().top - body.getBoundingClientRect().top
+  })
+}
+
+async function planShot(page, name) {
+  await framePlan(page)
+  const fits = await page.locator('.sheet-body').evaluate(body => {
+    const frame = body.getBoundingClientRect()
+    return ['.map-plan header', '.cad-floors', '.cad-board', '.map-key', '.map-info header'].every(selector => {
+      const r = body.querySelector(selector).getBoundingClientRect()
+      return r.top >= frame.top - 1 && r.bottom <= frame.bottom + 1
+    })
+  })
+  assert.ok(fits, `${name}: expected plan and room preview in one viewport`)
+  const path = resolve(mapReview, `${name}.png`)
+  const png = await page.screenshot({ path, animations: 'disabled' })
+  console.log(`${path} ${png.readUInt32BE(16)}x${png.readUInt32BE(20)}: PASS`)
+}
+
+async function checkPlanControls(page, label, baseline) {
+  const state = await page.locator('.cad-board').evaluate(async board => {
+    await new Promise(requestAnimationFrame)
+    const svg = board.querySelector('.cad-plan'), bar = board.parentElement.querySelector('.cad-floors')
+    const zoom = board.querySelector('.cad-zoom'), frame = board.getBoundingClientRect(), clip = svg.getBoundingClientRect()
+    const floors = bar.getBoundingClientRect(), tools = zoom.getBoundingClientRect()
+    const controls = [bar, zoom, ...bar.querySelectorAll('button'), ...zoom.querySelectorAll('button')].map(el => {
+      const r = el.getBoundingClientRect()
+      return [r.left - frame.left, r.top - frame.top, r.width, r.height]
+    })
+    // Off-canvas rooms still have DOMRects. Only the intersection with the SVG viewport is painted.
+    const overlap = [...svg.querySelectorAll('.cad-room')].filter(room => {
+      const r = room.getBoundingClientRect()
+      return [floors, tools].some(c => Math.max(c.left, clip.left, r.left) < Math.min(c.right, clip.right, r.right)
+        && Math.max(c.top, clip.top, r.top) < Math.min(c.bottom, clip.bottom, r.bottom))
+    }).map(room => room.dataset.room)
+    return { controls, overlap, zoomed: board.dataset.zoomed, scale: Number(svg.dataset.zoom), action: getComputedStyle(svg).touchAction,
+      clipped: getComputedStyle(svg).overflow === 'hidden', outside: !board.contains(bar) && floors.bottom <= frame.top, pinned: tools.top >= frame.top
+        && Math.abs(frame.right - tools.right - 12) <= 1 && Math.abs(frame.bottom - tools.bottom - 12) <= 1 }
+  })
+  assert.ok(state.outside && state.pinned && state.clipped, `${label}: misplaced controls or unbounded SVG`)
+  assert.deepEqual(state.overlap, [], `${label}: controls over rooms`)
+  assert.equal(state.action, state.scale === 1 ? 'pan-y' : 'none', label)
+  assert.equal(state.zoomed, String(state.scale > 1), label)
+  assert.equal(state.controls.length, 10)
+  if (baseline) assert.ok(state.controls.flat().every((v, i) => Math.abs(v - baseline[i]) <= 1), `${label}: controls moved`)
+  return state.controls.flat()
+}
+
+async function checkPlanGestures(page, save) {
+  const canvas = page.locator('.cad-plan'), drawing = canvas.locator(':scope > g')
+  const click = name => page.getByRole('button', { name, exact: true }).click()
   const zoom = async () => Number(await canvas.getAttribute('data-zoom'))
-  const fit = () => page.getByRole('button', { name: 'Весь этаж' }).click()
   const scroll = () => page.locator('.sheet-body').evaluate(el => el.scrollTop)
+  const scrolled = top => page.waitForFunction(y => document.querySelector('.sheet-body').scrollTop > y, top)
+  const transform = () => drawing.evaluate(el => el.getAttribute('transform'))
+  await framePlan(page)
+  const baseline = await checkPlanControls(page, 'Fit')
+  const pinned = label => checkPlanControls(page, label, baseline)
+  const box = await canvas.boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2
+  const touch = await page.context().newCDPSession(page)
+  async function swipe(frames) {
+    const start = Date.now() / 1000 - .5
+    for (const [i, points] of [...frames, []].entries()) {
+      await touch.send('Input.dispatchTouchEvent', { type: i === 0 ? 'touchStart' : points.length ? 'touchMove' : 'touchEnd',
+        timestamp: start + (points.length ? i * .06 : .5), touchPoints: points })
+    }
+  }
+  async function drag(dx, dy) {
+    const start = dy > 0 ? box.y + 50 : box.y + box.height - 50
+    await page.mouse.move(x, start); await page.mouse.down()
+    await page.mouse.move(x + dx, start + dy, { steps: 5 }); await page.mouse.up()
+    await pinned('Drag')
+  }
   const before = await scroll()
-  await page.mouse.move(box.x + 8, y); await page.mouse.wheel(0, 45)
-  await page.waitForFunction(top => document.querySelector('.sheet-body').scrollTop > top, before)
+  await page.mouse.move(box.x + 8, y); await page.mouse.wheel(0, 45); await scrolled(before)
   assert.equal(await zoom(), 1, 'Scrolling the margin must not zoom')
+  await pinned('Margin scroll')
+  const afterWheel = await scroll()
+  await swipe([0, 20, 45, 70].map(d => [{ x, y: y - d }]))
+  await scrolled(afterWheel); assert.equal(await zoom(), 1, 'A single finger must scroll at fit')
+  await pinned('Touch scroll'); await framePlan(page)
   await page.mouse.move(x, y); await page.mouse.wheel(0, -120)
   await page.waitForFunction(() => Number(document.querySelector('.cad-plan').dataset.zoom) > 1)
+  await pinned('Wheel over wing')
   const start = await transform()
-  await page.mouse.down(); await page.mouse.move(x + 30, y - 45, { steps: 4 }); await page.mouse.up()
+  await drag(30, -45)
   assert.notEqual(await transform(), start, 'Drag should pan the enlarged drawing')
-  await fit(); assert.equal(await zoom(), 1)
-  await page.getByRole('button', { name: 'Увеличить' }).click(); assert.ok(await zoom() > 1)
-  await page.getByRole('button', { name: 'Уменьшить' }).click(); assert.equal(await zoom(), 1)
-  const touch = await page.context().newCDPSession(page)
-  for (const distance of [32, 46, 62, 0]) {
-    await touch.send('Input.dispatchTouchEvent', {
-      type: distance === 32 ? 'touchStart' : distance ? 'touchMove' : 'touchEnd',
-      touchPoints: distance ? [{ id: 1, x, y: y - distance }, { id: 2, x, y: y + distance }] : [],
-    })
-  }
+  await click('Весь этаж'); assert.equal(await zoom(), 1)
+  await click('Увеличить'); assert.ok(await zoom() > 1); await pinned('Button zoom')
+  assert.equal(await drawing.evaluate(el => getComputedStyle(el).transitionDuration), '0s', 'Reduced motion')
+  await click('Уменьшить'); assert.equal(await zoom(), 1)
+  const top = await scroll()
+  await swipe([32, 46, 62].map(d => [{ id: 1, x, y: y - d }, { id: 2, x, y: y + d }]))
   assert.ok(await zoom() > 1.5, 'Pinch should enlarge the drawing')
-  await fit(); await touch.detach()
+  assert.equal(await page.evaluate(() => visualViewport.scale), 1)
+  await pinned('Pinch')
+  const pinched = await transform()
+  await swipe([0, 20, 40].map(d => [{ x: x + d, y: y - d }]))
+  await pinned('Touch pan'); assert.notEqual(await transform(), pinched)
+  assert.equal(await scroll(), top, 'Panning should not scroll the sheet')
+  await touch.detach()
+  await page.mouse.move(box.x + box.width + 8, y); await page.mouse.wheel(0, 40); await scrolled(top)
+  await pinned('Sheet scroll while zoomed'); await framePlan(page)
+  await click('Весь этаж'); await pinned('Reset')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  // Changing the media query restarts the sheet entrance animation.
+  await inspect(page, 'Plan with motion'); await framePlan(page)
+  await click('Увеличить'); await click('Увеличить')
+  assert.ok(await zoom() > 1.5)
+  assert.equal(await drawing.evaluate(el => getComputedStyle(el).transitionDuration), '0.22s')
+  await drawing.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+  await drag(0, 340)
+  assert.equal(await drawing.evaluate(el => getComputedStyle(el).transitionDuration), '0s', 'No drag transition')
+  async function uncovered(room) {
+    const r = await canvas.locator(`[data-room="${room}"] > rect:first-child`).boundingBox()
+    assert.ok(r.x >= box.x && r.y >= box.y && r.x + r.width <= box.x + box.width && r.y + r.height <= box.y + box.height,
+      `Room ${room} must be fully visible`)
+  }
+  await uncovered('500'); await uncovered('521')
+  if (save) await planShot(page, 'map-fixed-floor5-zoomed')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await click('Увеличить'); await click('Увеличить'); assert.equal(await zoom(), 4)
+  await pinned('4x'); await drag(80, 340); await uncovered('500')
+  for (let i = 0; i < 5; i++) await drag(0, -360)
+  await uncovered('546'); await drag(-130, -20); await uncovered('541')
+  await click('Весь этаж'); assert.equal(await zoom(), 1); await pinned('Fit after 4x')
+  console.log('Plan: native wheel and touch scroll, pinch, pan, button motion, 1–4x bounds, stationary controls, no overlap: PASS')
 }
 
 async function openSearch(page) {
@@ -599,7 +704,8 @@ async function auditSchedules(create, go, schedule) {
   console.log('Calendars and previews: 4 palettes x 2 modes x 3 widths, keyboard, focus, backdrop, semester bounds: PASS')
 }
 
-async function auditCampus(create, go, schedule) {
+async function auditCampus(create, go, schedule, save) {
+  if (save) await mkdir(mapReview, { recursive: true, mode: 0o700 })
   const src = resolve(web, 'src')
   for (const file of await readdir(src, { recursive: true, withFileTypes: true })) {
     if (!file.isFile()) continue
@@ -613,10 +719,20 @@ async function auditCampus(create, go, schedule) {
   const click = name => button(name).click()
   const active = async name => assert.equal(await button(name).getAttribute('aria-pressed'), 'true', name)
   async function tapRoom(number) {
-    await dialog.locator(`[data-room="${number}"]`).tap()
+    const room = dialog.locator(`[data-room="${number}"]`)
+    await room.scrollIntoViewIfNeeded()
+    const top = await dialog.locator('.sheet-body').evaluate(el => el.scrollTop)
+    await room.tap()
     assert.equal(await dialog.getAttribute('aria-label'), `Ауд. ${number}`)
     await inspect(page, 'floor room preview')
     await click('Назад'); await checkRoom(number)
+    assert.equal(await dialog.locator('.sheet-body').evaluate(el => el.scrollTop), top, 'Back should preserve the plan position')
+  }
+  async function lessonRoom(number) {
+    await checkRoom(number)
+    await dialog.locator('.cad-room[aria-pressed=true]:focus').waitFor()
+    const body = await dialog.locator('.sheet-body').boundingBox(), plan = await dialog.locator('.map-plan').boundingBox()
+    assert.ok(plan.y >= body.y && plan.y + plan.height <= body.y + body.height, 'Lesson must reveal the plan and controls')
   }
   async function checkRoom(number) {
     assert.equal(await dialog.locator('.cad-room[aria-pressed=true]').getAttribute('data-room'), number)
@@ -633,17 +749,21 @@ async function auditCampus(create, go, schedule) {
     await click('План этажа'); await dialog.locator('.cad-plan').waitFor()
     await active('4 этаж'); await click(/^2-я пара,/u); await checkRoom('438')
     await inspect(page, `floor ${key}`)
+    assert.doesNotMatch(await dialog.locator('.cad-plan').textContent(), /77,9 м|15,9 м|Над аркой|Лестница/u)
+    assert.equal(await dialog.getByRole('img', { name: 'Лестница' }).count(), 1)
+    assert.equal(await dialog.locator('.cad-margin').count(), 0)
+    if (save && palette === 'graphite') await planShot(page, `map-fixed-floor4-${mode}`)
     if (key === 'twilight-dark') await fullSheetShot(page, 'map-floor4-twilight')
     if (key === 'graphite-dark') {
       assert.match(await dialog.innerText(), /Деканат/u)
       assert.equal(await dialog.locator('.cad-room').count(), 13)
       assert.equal(await dialog.locator('.map-bells button').count(), schedule.bells.length + 1)
       await fullSheetShot(page, 'map-floor4-dark')
-      await checkPlanGestures(page)
       await tapRoom('400а')
       await click('5 этаж'); await active('5 этаж'); await checkRoom('500')
       assert.equal(await dialog.locator('.cad-room').count(), 17)
       await fullSheetShot(page, 'map-floor5-dark')
+      await checkPlanGestures(page, save)
       await tapRoom('521а')
       await click('Вт'); await active('Вт'); await click(/^8-я пара,/u); await checkRoom('521а')
       await click(/^Сейчас/u); await active('Пн'); await checkRoom('521а')
@@ -665,7 +785,7 @@ async function auditCampus(create, go, schedule) {
   await page.getByRole('button', { name: 'Поиск', exact: true }).click()
   await dialog.getByRole('searchbox').fill('ГК 521а'); await dialog.locator('.result').first().click()
   assert.equal(await button('Показать на плане').locator('.lucide-door-open').count(), 1)
-  await click('Показать на плане'); await active('План этажа'); await active('5 этаж'); await checkRoom('521а')
+  await click('Показать на плане'); await active('План этажа'); await active('5 этаж'); await lessonRoom('521а')
   assert.match(await dialog.locator('.map-status').first().innerText(), /^Занята /u)
   await inspect(page, 'lesson plan'); await click('Закрыть'); await button('Показать на плане').waitFor()
   await click('Закрыть'); await click('Закрыть')
@@ -676,7 +796,7 @@ async function auditCampus(create, go, schedule) {
   const monday = await dialog.locator('.week-nav .date-picker').getAttribute('value')
   await dialog.locator('.week-day').first().click()
   await dialog.locator('.lesson').filter({ has: page.locator('.room[aria-label="438"]') }).first().click()
-  await click('Показать на плане'); await checkRoom('438'); await active('4 этаж')
+  await click('Показать на плане'); await lessonRoom('438'); await active('4 этаж')
   assert.ok(monday)
   assert.equal(await dialog.locator('.map-date .date-picker').getAttribute('value'), monday, 'Keep the date from the opened week')
   await click('Дата на плане'); await inspect(page, 'calendar on plan')
@@ -698,6 +818,25 @@ async function auditCampus(create, go, schedule) {
       if (name === 'План этажа') await screen.locator('.cad-plan').waitFor()
       if (name === 'Кампус') await screen.locator('.map-osm').waitFor()
       await inspect(screen, `${name} ${width}px`)
+      if (name === '5 этаж') {
+        for (const height of width === 320 ? [320, 390, 568, 800] : [1440, 800]) {
+          await screen.setViewportSize({ width, height })
+          await screen.waitForFunction(h => document.documentElement.style.getPropertyValue('--vvh') === `${h}px`, height)
+          const label = `Plan ${width}x${height}`
+          const board = screen.locator('.cad-board')
+          await board.evaluate(el => el.scrollIntoView({ block: 'center' }))
+          await checkPlanControls(screen, label)
+          const bounds = await board.boundingBox(), body = await screen.locator('.sheet-body').boundingBox()
+          assert.ok(bounds.y >= body.y && bounds.y + bounds.height <= body.y + body.height, `${label}: clipped board`)
+          if (body.height >= 450) assert.ok(Math.abs(bounds.height - Math.min(580, Math.max(440, .58 * height))) <= 1)
+          const missed = await board.locator('.cad-room').evaluateAll(rooms => rooms.filter(room => {
+            const r = room.getBoundingClientRect()
+            return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.cad-room') !== room
+          }).map(room => room.dataset.room))
+          assert.deepEqual(missed, [], `${label}: wrong room at tap centre`)
+          await inspect(screen, label)
+        }
+      }
     }
     await screen.context().close()
   }
@@ -944,7 +1083,7 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     await narrow.getByRole('button', { name: 'Настройки' }).click(); await inspect(narrow, 'settings 320px')
     assert.match(await narrow.getByRole('dialog').innerText(), /Реальное/)
     await auditSchedules(create, go, schedule)
-    await auditCampus(create, go, schedule)
+    await auditCampus(create, go, schedule, save || review)
     assert.deepEqual(errors, [])
     console.log('Chromium: 0 console errors, 0 page errors, 0px horizontal overflow, all targets >=44px, no middots or arrows')
   } finally {

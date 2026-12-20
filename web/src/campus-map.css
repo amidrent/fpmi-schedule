@@ -38,71 +38,66 @@
 }
 .map-bells button:first-child { min-width: 86px; }
 .map-bells small { font-size: .8125rem; white-space: nowrap; }
-.map-bells [aria-pressed='true'], .cad-floors button[aria-pressed='true'] { color: var(--surface); background: var(--ink-primary); }
+.map-bells [aria-pressed='true'] { color: var(--surface); background: var(--ink-primary); }
 .map-bells [aria-pressed='true'] small { color: inherit; font-weight: 500; }
 .map-bells button:focus-visible, .cad-floors button:focus-visible { outline-color: var(--status-date-accent); }
 
-/* Leave the side margins scrollable even when the plan is taller than the sheet. */
-.map-plan { container-type: inline-size; overflow: clip; }
-.map-plan header { padding: 20px var(--inset) 17px; }
+.map-plan { overflow: clip; }
+.map-plan header { padding: 14px var(--inset) 10px; }
+.cad-floors { margin-inline: var(--inset); }
+.cad-floors button[aria-pressed='true'] { color: var(--surface); }
+.cad-floors button[aria-pressed='true']::before { background: var(--ink-primary); }
+.cad-sides { margin: 8px var(--inset) 10px; text-align: center; font-size: .8125rem; }
 .cad-board {
-  position: relative; isolation: isolate; overflow: hidden; height: clamp(720px, 225cqi, 916px);
+  position: relative; isolation: isolate; overflow: hidden; height: clamp(440px, 58dvh, 580px);
+  max-height: calc(100dvh - 116px - var(--top) - var(--bottom));
   background-color: var(--paper); border-block: 1px solid var(--hairline);
   background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
   background-size: 24px 24px; background-position: center; user-select: none; -webkit-user-select: none;
 }
 .cad-plan {
-  position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; touch-action: none;
-  cursor: grab; shape-rendering: geometricPrecision; text-anchor: middle;
+  /* Leave a dedicated rail so even a panned room never sits behind a control. */
+  position: absolute; inset: 0 auto 0 0; width: calc(100% - 72px); height: 100%; overflow: hidden;
+  touch-action: pan-y; shape-rendering: geometricPrecision; text-anchor: middle;
 }
-.cad-plan:active { cursor: grabbing; }
+[data-zoomed='true'] .cad-plan { touch-action: none; cursor: grab; }
+[data-zoomed='true'] .cad-plan:active { cursor: grabbing; }
+@media (prefers-reduced-motion: no-preference) {
+  .cad-plan > g[data-animate] { transition: transform 220ms cubic-bezier(.22, 1, .36, 1); }
+}
 .cad-cut { fill: color-mix(in srgb, var(--ink-muted) 80%, var(--surface)); stroke: var(--wall); stroke-width: 1.15; }
 .cad-thin { fill: none; stroke: var(--line); stroke-width: 1.05; }
-.cad-annotations { fill: var(--soft-ink); font-size: 13px; letter-spacing: 0; }
+.cad-annotations { fill: var(--soft-ink); font-size: 15px; letter-spacing: 0; }
 .cad-service { fill: var(--soft-ink); font-size: 11.6px; font-weight: 600; letter-spacing: -.24px; }
 .cad-room { fill: var(--busy); cursor: pointer; outline: none; }
-.cad-room text { fill: var(--ink-primary); font-size: 16.8px; font-weight: 650; letter-spacing: -.45px; pointer-events: none; }
+.cad-hit { width: var(--tap-pad); height: var(--tap); y: calc(var(--tap) / -2); }
+@media (max-height: 390px) {
+  /* Flare away from the wall so tightly spaced rooms keep their own tap centres. */
+  .cad-hit { clip-path: polygon(0 35%, 100% 0, 100% 100%, 0 65%) fill-box; }
+}
+.cad-room text { fill: var(--ink-primary); font-size: 19px; font-weight: 650; letter-spacing: -.45px; pointer-events: none; }
 .cad-room[data-free='true'] { fill: var(--free); }
 .cad-room[data-free='true'] text { fill: color-mix(in srgb, var(--status-live) 44%, var(--ink-primary)); }
 .cad-room:focus-visible rect:first-child { stroke: var(--ink-primary); stroke-width: 3px; stroke-dasharray: 4 2; }
 .cad-selection { fill: none; stroke: var(--status-date-accent); stroke-width: 2.7; pointer-events: none; }
-.cad-margin {
-  position: absolute; inset-block: 0; width: 24%; padding-top: 18px; text-align: center;
-  font-size: .875rem; font-weight: 600; touch-action: pan-y;
+.cad-zoom {
+  position: absolute; right: 12px; bottom: 12px; z-index: 2;
+  display: grid; justify-items: center; gap: 8px; width: 52px;
 }
-.cad-margin.right { right: 0; }
-.cad-margin small, .cad-floors small { font-size: .8125rem; }
-.cad-floors, .cad-zoom {
-  position: absolute; top: 17%; width: 24%; display: flex; flex-direction: column; gap: 9px;
-  align-items: center; pointer-events: none;
-}
-.cad-floors { left: 0; }
-.cad-zoom { right: 0; }
-.cad-floors > div, .cad-zoom > div, .cad-zoom > button {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: auto;
-  background: var(--control-track); padding: 4px; border: 1px solid var(--hairline); border-radius: var(--pill);
+.cad-zoom > div, .cad-zoom > button {
+  background: var(--floating); border: 1px solid var(--hairline); border-radius: var(--pill);
   box-shadow: var(--thumb-shadow);
 }
-.cad-floors button { color: var(--soft-ink); font-size: 1rem; font-weight: 600; border-radius: 50%; }
-.cad-zoom > div, .cad-zoom > button { padding: 1px; background: var(--floating); }
-.cad-zoom > div { margin-top: 27px; }
 .cad-zoom > div button { display: grid; place-items: center; width: 46px; height: 46px; }
 .cad-zoom > div button + button { border-top: 1px solid var(--track-edge); }
-.cad-zoom > button { font-size: .78125rem; line-height: 1.2; width: 72px; }
-[data-zoomed='true'] .cad-margin { width: 5%; font-size: 0; }
-[data-zoomed='true'] :is(.cad-margin, .cad-floors) small { display: none; }
-[data-zoomed='true'] .cad-floors { top: 12px; width: 100%; }
-[data-zoomed='true'] .cad-floors > div { flex-direction: row; }
-[data-zoomed='true'] .cad-zoom { right: 7px; width: 52px; }
-[data-zoomed='true'] .cad-zoom > button { width: 52px; padding-inline: 5px; border-radius: 19px; }
-.map-key { padding: 18px var(--inset) 20px; font-size: .8125rem; color: var(--soft-ink); }
+.cad-zoom > button { padding: 6px; border-radius: 18px; font-size: .78125rem; line-height: 1.2; }
+.map-key { padding: 12px var(--inset) 14px; font-size: .8125rem; color: var(--soft-ink); }
 .map-key span { display: flex; align-items: center; gap: 6px; }
 .map-key span::before { content: ''; width: 14px; height: 14px; border: 1px solid var(--line); background: var(--busy); border-radius: 4px; }
 .map-key span:first-child::before { background: var(--free); border-color: var(--status-live); }
 .map-key span:last-child::before { background: none; border: 2px solid var(--status-date-accent); }
-.map-info { padding: 15px var(--inset) 22px; }
+.map-info { padding: 12px var(--inset) 22px; }
 .map-info header { justify-content: flex-start; margin-bottom: 5px; }
-.map-info header h2 { font-size: 1.25rem; }
 .map-info header small { margin-left: auto; flex: none; }
 .map-info .icon { background: var(--surface-elevated); }
 .map-room, .map-teacher { display: flex; align-items: center; gap: 6px; text-align: left; }
@@ -162,10 +157,6 @@
   .map-info header { display: grid; grid-template-columns: 1fr auto; gap: 0 6px; }
   .map-info header small { margin: 0 0 6px 29px; text-align: left; }
   .map-info header .icon { grid-column: 2; grid-row: 1 / 3; }
-  .cad-margin { width: 22%; font-size: .8125rem; padding-top: 10px; }
-  .cad-floors, .cad-zoom { width: 20%; }
-  .cad-margin small { font-size: .75rem; }
-  .cad-zoom > button { width: 54px; padding-inline: 6px; border-radius: 19px; }
-  .map-key { font-size: .75rem; }
+  .cad-sides, .map-key { font-size: .75rem; }
   .map-key span { gap: 4px; }
 }

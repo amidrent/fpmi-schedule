@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { ChevronRight, ChevronUp, DoorOpen, Minus, Plus } from 'lucide-react'
 import { formatRoom, numberLabel, subject, type Clock } from './lib/agenda'
 import { buildings, campus, floors, isRoom, plans, roomAgenda, roomsOnFloor, roomSide, type Bay } from './lib/campusData'
@@ -80,7 +80,8 @@ function PlanClock({ data, now, day, pair, change }: Period & { data: Schedule; 
 }
 
 // 10 drawing units per metre. The first 20 axes run to the courtyard arch, the last two span it.
-const width = 159, height = 779, bay = height / 22, exterior = 5.2
+const width = 159, height = 779, bay = height / 22, exterior = 5.2, roomWidth = 63.6 - exterior
+const wingEnd = (floor: number) => floor === 1 ? 20 * bay : height
 function Exterior({ right, end }: { right: boolean; end: number }) {
   let last = 0
   const openings = indices(22).map(i => {
@@ -96,7 +97,7 @@ function Exterior({ right, end }: { right: boolean; end: number }) {
       <path className="cad-thin" d={`M0 ${top}h5.2M0 ${bottom}h5.2M1.45 ${top}v${length}M3.75 ${top}v${length}M.8 ${mid}h3.6`} />
     </g>
   })
-  return <g transform={right ? `translate(${width} 0) scale(-1 1)` : undefined}>
+  return <g pointerEvents="none" transform={right ? `translate(${width} 0) scale(-1 1)` : undefined}>
     {openings}<rect y={last} width={exterior} height={end - last} className="cad-cut" />
   </g>
 }
@@ -111,7 +112,7 @@ function Service({ id }: { id: Bay[1] }) {
       {indices(3).map(i => <rect key={i} x={5 + i * 15.7} y="3" width="5.6" height="6.3" rx="2.5" />)}
     </g><text x="19" y="39">WC</text>
   </g>
-  if (id === 'stairs') return <g transform="translate(-24 -25)">
+  if (id === 'stairs') return <g transform="translate(-24 -25)" role="img" aria-label="Лестница">
     <rect x="1" y="1" width="35.2" height="20" fill="url(#cad-treads)" />
     <rect x="1" y="29" width="35.2" height="20" fill="url(#cad-treads)" />
     <g className="cad-thin">
@@ -124,32 +125,19 @@ function Service({ id }: { id: Bay[1] }) {
 
 function Landmarks({ gate }: { gate: boolean }) {
   return <g className="cad-annotations" pointerEvents="none">
-    <g className="cad-thin" opacity=".7">
-      <path d="M0 0H-3V-14H7L11-50M4 0V-10H11L15-50M159 0H173V-8H182V-26H166L171-50M155 0H169V-12H178V-22H161L167-50" />
-      <path d="M10-46H39l4-5 5 10 4-5H135l4-5 5 10 4-5H170M66 0v-17M93 0v-17" strokeDasharray="5 3" />
-      <path d="M16-36L62-24V0M101 0v-12L154 1M104-2v-5L131 0M20-32l38 10V0" />
-      <path d={`M-6 ${20 * bay}H165M-6 779H165`} strokeDasharray="5 4" />
-      {gate && <path d={`M0 ${20 * bay}H159M0 ${20 * bay + 4}H159M0 774H159M0 779H159M0 722V766M3 722V766M0 744H3M0 722H7M0 766H7`} />}
-      <path d="M0 783V807M159 783V807M-5 799H48M111 799H164M-4 803l8-8M155 803l8-8" />
-      <path d="M-5 0H-29M-5 779H-29M-22 -6V356M-22 423V785M-26 4l8-8M-26 783l8-8" />
-      <path d="M10 824H30l4-5 4 10 4-5h11M106 824h11l4-5 4 10 4-5h20" />
-      {[11, 17, 23, 132, 138, 144].map(x => <rect key={x} x={x} y="817" width="3.5" height="5.5" />)}
-      <path d="M161 673h14l7-7h23" />{!gate && <path d="M162 747h14l7-7h22" />}
-    </g>
-    <text x="80" y="-25">ГК</text><text x="79.5" y="829">ФизФ</text>
-    <text x="79.5" y="803">15,9 м</text><text transform="translate(-18 389.5) rotate(-90)">77,9 м</text>
-    <text x="204" y="657" fontSize="12">Лестница</text>
-    {gate ? <text x="79.5" y="748">Арка во двор</text> : <text x="204" y="731" fontSize="12">Над аркой</text>}
+    <path className="cad-thin" d="M70-5h19M70 784h19" />
+    <text x="79.5" y="-11">ГК</text><text x="79.5" y="801">ФизФ</text>
+    {gate && <text x="79.5" y="748">Арка во двор</text>}
   </g>
 }
 
 function Drawing({ floor, room, free, select }: { floor: number; room?: string; free: string[]; select: (id: string) => void }) {
-  const gate = floor === 1, end = gate ? 20 * bay : height
+  const end = wingEnd(floor)
   return <>
     <rect width={width} height={end} fill="var(--paper)" />
     <rect x="66" width="27" height={end} fill="var(--surface-elevated)" opacity=".44" />
     {plans[floor].map((row, side) => {
-      const right = side === 1, x = right ? 95.4 : exterior, w = 63.6 - exterior
+      const right = side === 1, x = right ? 95.4 : exterior, w = roomWidth
       const wall = right ? 93 : 63.6, hinge = right ? 93 : 66, leaf = 11.5, delta = right ? -leaf : leaf
       let axis = 0
       return <g key={side}>
@@ -165,7 +153,9 @@ function Drawing({ floor, room, free, select }: { floor: number; room?: string; 
               aria-label={`Аудитория ${id}, ${roomSide(id)}, ${free.includes(id) ? 'свободна' : 'занята'}`}
               aria-pressed={id === room} onClick={() => select(id)} onKeyDown={e => activate(e, () => select(id))}>
               <rect x={x} y={y} width={w} height={h} />
-              <text x={cx} y={cy + 5.7}>{id}</text>
+              {/* Extend small targets out through the facade, never over a neighbouring room. */}
+              <rect className="cad-hit" fill="transparent" transform={`translate(${right ? x + w : x} ${cy}) scale(${right ? 1 : -1} 1)`} />
+              <text x={cx} y={cy + 6.5}>{id}</text>
               {id === room && <rect className="cad-selection" x={x + 1.6} y={y + 1.6} width={w - 3.2} height={h - 3.2} />}
             </g> : id ? <g transform={`translate(${cx} ${cy})`}><Service id={id} /></g>
               : <rect x={x} y={y} width={w} height={h} fill="url(#cad-hatch)" opacity=".43" />}
@@ -182,7 +172,7 @@ function Drawing({ floor, room, free, select }: { floor: number; room?: string; 
         <Exterior right={right} end={end} />
       </g>
     })}
-    <Landmarks gate={gate} />
+    <Landmarks gate={floor === 1} />
   </>
 }
 
@@ -190,61 +180,111 @@ type Point = { x: number; y: number }
 const center = { x: width / 2, y: height / 2 }
 const fit = { x: 0, y: 0, scale: 1 }
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
-function localPoint(svg: SVGSVGElement, event: MouseEvent | PointerEvent) {
+function localPoint(svg: SVGSVGElement, event: MouseEvent | PointerEvent | Touch) {
   return new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM()!.inverse())
 }
-function gesture(points: Map<number, Point>) {
-  const [a, b] = points.values()
-  if (!b) return { x: a.x, y: a.y, distance: 1 }
+function gesture(a: Point, b: Point) {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)) }
 }
 
-function PlanCanvas({ floor, setFloor, children }: { floor: number; setFloor: (n: number) => void; children: ReactNode }) {
+function PlanCanvas({ floor, children }: { floor: number; children: ReactNode }) {
   const svg = useRef<SVGSVGElement>(null)
-  const pointers = useRef(new Map<number, Point>()).current
+  const drawing = useRef<SVGGElement>(null)
+  const camera = useRef(fit)
+  const frame = useRef(0)
+  const drag = useRef<{ id: number; point: Point } | null>(null)
   const moved = useRef(false)
-  const [camera, setCamera] = useState(fit)
-  function zoom(factor: number, from = center, to = from) {
-    setCamera(c => {
-      const scale = clamp(c.scale * factor, 1, 4)
-      if (scale === 1) return fit
-      // Keep the point under the fingers fixed while leaving part of the wing in view.
-      function pan(axis: keyof Point, margin: number) {
-        const offset = to[axis] - (from[axis] - c[axis]) * scale / c.scale
-        return clamp(offset, center[axis] * (1 - 2 * scale) + margin, center[axis] - margin)
-      }
-      return { scale, x: pan('x', 55), y: pan('y', 310) }
-    })
+  const [zoomed, setZoomed] = useState(false)
+  const plus = useRef<HTMLButtonElement>(null)
+
+  function paint(animate: boolean) {
+    frame.current = 0
+    const { x, y, scale } = camera.current
+    const g = drawing.current!
+    g.toggleAttribute('data-animate', animate)
+    g.setAttribute('transform', `translate(${x} ${y}) scale(${scale})`)
   }
-  useEffect(() => {
+  function zoom(factor: number, from = center, to = from, animate = false) {
+    const el = svg.current!, box = el.viewBox.baseVal, g = drawing.current!
+    const previous = camera.current
+    // Only the first sample of a gesture can interrupt a button transition.
+    let c = previous
+    if (!animate && !frame.current && g.hasAttribute('data-animate') && g.getAnimations().length) {
+      const matrix = new DOMMatrix(getComputedStyle(g).transform)
+      c = { x: matrix.e, y: matrix.f, scale: matrix.a }
+    }
+    const scale = clamp(c.scale * factor, 1, 4)
+    function pan(axis: keyof Point, span: number) {
+      const offset = to[axis] - (from[axis] - c[axis]) * scale / c.scale
+      // At either limit the scaled viewBox edge meets the original edge.
+      return clamp(offset, (box[axis] + span) * (1 - scale), box[axis] * (1 - scale))
+    }
+    camera.current = scale === 1 ? fit : { scale, x: pan('x', box.width), y: pan('y', box.height) }
+    if (scale !== previous.scale) {
+      el.dataset.zoom = String(scale)
+      if ((scale === 4) !== (previous.scale === 4)) plus.current!.disabled = scale === 4
+      if ((scale === 1) !== (previous.scale === 1)) setZoomed(scale > 1)
+    }
+    if (animate) {
+      cancelAnimationFrame(frame.current)
+      paint(true)
+    } else if (!frame.current) frame.current = requestAnimationFrame(() => paint(false))
+  }
+  useLayoutEffect(() => {
     const el = svg.current!
+    const resize = new ResizeObserver(() => {
+      const tap = 44 / el.getScreenCTM()!.a
+      el.style.setProperty('--tap', `${tap}px`)
+      el.style.setProperty('--tap-pad', `${Math.max(0, tap - roomWidth)}px`)
+    })
+    resize.observe(el)
+    let pinch: ReturnType<typeof gesture> | null = null
+    function touch(e: TouchEvent) {
+      if (e.touches.length < 2) { pinch = null; return }
+      if (e.cancelable) e.preventDefault()
+      drag.current = null
+      moved.current = true
+      const next = gesture(localPoint(el, e.touches[0]), localPoint(el, e.touches[1]))
+      if (pinch && e.type === 'touchmove') zoom(next.distance / pinch.distance, pinch, next)
+      pinch = next
+    }
     function wheel(e: WheelEvent) {
+      const point = localPoint(el, e)
+      if (camera.current.scale === 1 && (point.x < 0 || point.x > width || point.y < 0 || point.y > wingEnd(floor))) return
       e.preventDefault()
       const delta = e.deltaY * (e.deltaMode === 1 ? 16 : 1)
-      zoom(Math.exp(-clamp(delta, -180, 180) * .0028), localPoint(el, e))
+      zoom(Math.exp(-clamp(delta, -180, 180) * .0028), point)
     }
+    const events = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const
+    events.forEach(type => el.addEventListener(type, touch, { passive: false }))
     el.addEventListener('wheel', wheel, { passive: false })
-    return () => el.removeEventListener('wheel', wheel)
-  }, [])
+    return () => {
+      resize.disconnect()
+      cancelAnimationFrame(frame.current)
+      events.forEach(type => el.removeEventListener(type, touch))
+      el.removeEventListener('wheel', wheel)
+    }
+  }, [floor])
   function down(e: PointerEvent<SVGSVGElement>) {
-    if (e.button !== 0) return
-    moved.current = pointers.size > 0
-    pointers.set(e.pointerId, localPoint(e.currentTarget, e))
+    if (e.button !== 0 || !e.isPrimary) return
+    moved.current = false
+    if (camera.current.scale === 1) return
+    drag.current = { id: e.pointerId, point: localPoint(e.currentTarget, e) }
     // Capture on the original shape so an unmoved press still clicks the room.
     ;(e.target as Element).setPointerCapture(e.pointerId)
   }
   function move(e: PointerEvent<SVGSVGElement>) {
-    if (!pointers.has(e.pointerId)) return
-    const before = gesture(pointers), point = localPoint(e.currentTarget, e)
+    if (drag.current?.id !== e.pointerId || camera.current.scale === 1) return
+    const before = drag.current.point, point = localPoint(e.currentTarget, e)
     if (!moved.current && Math.hypot(before.x - point.x, before.y - point.y) < 5) return
     moved.current = true
-    pointers.set(e.pointerId, point)
-    const after = gesture(pointers)
-    zoom(after.distance / before.distance, before, after)
+    drag.current.point = point
+    zoom(1, before, point)
   }
-  function end(e: PointerEvent) { pointers.delete(e.pointerId) }
-  return <div className="cad-board" data-zoomed={camera.scale > 1}>
-    <svg className="cad-plan" ref={svg} viewBox="-92 -58 343 900" role="group" aria-label="План крыла ФПМИ" data-zoom={camera.scale}
+  function end(e: PointerEvent) { if (drag.current?.id === e.pointerId) drag.current = null }
+  function step(factor: number) { zoom(factor, center, center, true) }
+  return <div className="cad-board" data-zoomed={zoomed}>
+    <svg className="cad-plan" ref={svg} viewBox="-12 -28 183 835" role="group" aria-label="План крыла ФПМИ" data-zoom="1"
       onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
       onClickCapture={e => { if (e.detail && moved.current) e.stopPropagation() }}>
       <defs>
@@ -255,20 +295,14 @@ function PlanCanvas({ floor, setFloor, children }: { floor: number; setFloor: (n
           <path d="M0 0V20" stroke="var(--wall)" strokeWidth="1.5" />
         </pattern>
       </defs>
-      <g transform={`translate(${camera.x} ${camera.y}) scale(${camera.scale})`}>{children}</g>
+      <g ref={drawing}>{children}</g>
     </svg>
-    <div className="cad-margin">Площадь<small>чётные</small></div>
-    <div className="cad-margin right">Дворик<small>нечётные</small></div>
-    <div className="cad-floors" role="group" aria-label="Этаж">
-      <small>Этаж</small><div>{floors.map(n => <button key={n} aria-label={`${n} этаж`} aria-pressed={n === floor}
-        onClick={() => setFloor(n)}>{n}</button>)}</div>
-    </div>
     <div className="cad-zoom" role="group" aria-label="Масштаб плана">
       <div>
-        <button aria-label="Увеличить" onClick={() => zoom(1.42)} disabled={camera.scale >= 4}><Plus size={21} /></button>
-        <button aria-label="Уменьшить" onClick={() => zoom(1 / 1.42)} disabled={camera.scale <= 1}><Minus size={21} /></button>
+        <button aria-label="Увеличить" ref={plus} onClick={() => step(1.42)}><Plus size={21} /></button>
+        <button aria-label="Уменьшить" onClick={() => step(1 / 1.42)} disabled={!zoomed}><Minus size={21} /></button>
       </div>
-      <button onClick={() => setCamera(fit)}>Весь этаж</button>
+      <button onClick={() => step(0)}>Весь этаж</button>
     </div>
   </div>
 }
@@ -361,11 +395,15 @@ export default function CampusMap({ data, now, day, bell, view, focus, change, o
   function showRoom() {
     const target = root.current?.querySelector<SVGGElement>('.cad-room[aria-pressed=true]')
     target?.focus({ preventScroll: true })
-    target?.scrollIntoView({ block: 'center' })
+    root.current?.querySelector('.map-plan')?.scrollIntoView({ block: 'nearest' })
   }
   useLayoutEffect(() => {
+    if (focus && view === 'floor') {
+      // A cached plan mounts before the parent dialog's showModal() layout effect.
+      const frame = requestAnimationFrame(showRoom)
+      return () => cancelAnimationFrame(frame)
+    }
     root.current?.closest('.sheet-body')?.scrollTo(0, 0)
-    if (focus && view === 'floor') showRoom()
   }, [view, focus])
   if (view === 'campus') return <div className="campus-map" ref={root}><Campus {...{ data, openFloor }} /></div>
   const free = freeRooms(data, { date: day }, bell)['ГК'] ?? []
@@ -376,18 +414,23 @@ export default function CampusMap({ data, now, day, bell, view, focus, change, o
   }
   return <div className="campus-map" ref={root}>
     <section className="surface map-filters">
-      <header><h2>Крыло ФПМИ</h2><small>Примерная схема</small></header>
+      <header><h2>Крыло ФПМИ</h2></header>
       <Facade floor={floor} />
       <PlanClock {...{ data, now, day, change }} pair={bell.pair} />
     </section>
     <section className="surface map-plan">
       <header><h2>{floor} этаж</h2><small>{rooms.length ? <><strong className="map-free">Свободно {rooms.filter(r => free.includes(r)).length}</strong> из {rooms.length}</> : 'Нет пар ФПМИ'}</small></header>
-      <PlanCanvas key={floor} {...{ floor, setFloor }}><Drawing {...{ floor, room, free, select }} /></PlanCanvas>
+      <div className="segments cad-floors" role="group" aria-label="Этаж">
+        {floors.map(n => <button key={n} aria-label={`${n} этаж`} aria-pressed={n === floor}
+          onClick={() => setFloor(n)}>{n}</button>)}
+      </div>
+      <small className="cad-sides">Чётные — площадь, нечётные — дворик</small>
+      <PlanCanvas key={floor} floor={floor}><Drawing {...{ floor, room, free, select }} /></PlanCanvas>
       {rooms.length > 0 && <div className="map-key"><span>Свободна</span><span>Занята</span><span>Выбрана</span></div>}
     </section>
     <article className="surface map-info" aria-live="polite">
       {room ? <RoomInfo {...{ data, room, day, bell, preview }} back={showRoom} /> : <h2>На этом этаже нет аудиторий ФПМИ в расписании</h2>}
     </article>
-    <p className="note">Учтены занятия всех курсов ФПМИ на выбранную дату. Расположение комнат приблизительное. Штриховкой отмечены места без номера в расписании.</p>
+    <p className="note">Схема приблизительная. Учтены занятия всех курсов ФПМИ.</p>
   </div>
 }
