@@ -4,6 +4,7 @@ import { AboutSheet, DiffSheet, ExportSheet } from './Extras'
 import { FilterSheet } from './Filters'
 import { LessonSheet, SearchSheet } from './Lookup'
 import { ProfilePicker, SavedProfiles } from './Profiles'
+import { SessionSheet } from './SessionSheet'
 import { Settings, TimeSheet, type Panel } from './Settings'
 import { PreviewSheet, Today, WeekSheet } from './Today'
 import { Rooms, suggestedTargets, Windows } from './Windows'
@@ -175,6 +176,7 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
       update={(items, key) => { storeProfiles(items); setHome(key); save('homeKey', key) }} />}
     {panel === 'filters' && <FilterSheet data={data} filters={filters} apply={choose}
       store={f => { setToSave(f); open('saved') }} close={close} />}
+    {panel === 'session' && <SessionSheet close={close} />}
     {panel === 'calendar' && <ExportSheet {...{ data, slots, filters, close }} />}
     {panel === 'diff' && <DiffSheet {...{ snapshot, filters, close }} />}
     {panel === 'time' && <TimeSheet time={time} change={changeTime} close={close} />}

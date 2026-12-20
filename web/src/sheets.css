@@ -80,6 +80,24 @@ dialog::backdrop { background: var(--scrim); }
 .change { border-bottom: 1px solid var(--hairline); padding: 16px 0; display: grid; gap: 6px; }
 .before-after { font-size: .9375rem; }
 .before-after span { padding: 6px 10px; background: var(--surface-elevated); border-radius: var(--icon-well); }
+.session-levels { margin-bottom: 16px; }
+.session-levels .segments button { padding-block: 9px; font-size: .90625rem; line-height: 1.22; text-wrap: balance; }
+.session-window { padding: 20px; border-radius: var(--squircle); background: var(--surface-elevated); }
+.session-window small { color: var(--soft-ink); text-wrap: balance; }
+.session-window p { text-wrap: balance; }
+.session-window h3 { margin: 6px 0 10px; font-size: 1.3125rem; font-weight: 700; letter-spacing: -.02em; }
+.session-window span, .session-window time { display: inline-block; }
+.session-window small:last-child { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--hairline); }
+.session-schedules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.session-schedules .pill { padding-inline: 4px; gap: 5px; font-size: .90625rem; }
+.session-credits li { display: grid; gap: 6px; padding-block: 16px; }
+.session-credits li + li { border-top: 1px solid var(--hairline); }
+.session-when { display: flex; justify-content: space-between; gap: 8px; color: var(--soft-ink); font-size: .90625rem; }
+@media (max-width: 374px) {
+  .session-levels .segments { grid-template-columns: .92fr 1fr 1fr; }
+  .session-levels .segments button { padding-inline: 0; font-size: .8125rem; letter-spacing: -.02em; }
+  .session-schedules .pill { padding-inline: 2px; gap: 4px; font-size: .8125rem; }
+}
 .window-bells { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .window-bells button { text-align: left; padding: 12px 14px; border-radius: 18px; background: var(--surface-elevated); }
 .window-bells button > span { display: flex; align-items: center; justify-content: space-between; }

@@ -1,4 +1,4 @@
-import { Bookmark, CalendarDays, CalendarArrowDown, ChevronLeft, Clock3, History, Info, List, SlidersHorizontal, Users } from 'lucide-react'
+import { Bookmark, CalendarDays, CalendarArrowDown, ChevronLeft, Clock3, GraduationCap, History, Info, List, SlidersHorizontal, Users } from 'lucide-react'
 import { timeModes, type TimeMode } from './lib/agenda'
 import type { Filters, Profile } from './lib/filters'
 import type { Schedule } from './lib/model'
@@ -6,7 +6,7 @@ import { densities, monogram, profileLabel, subgroups, weeks, type Density } fro
 import { modes, palettes, type Appearance } from './lib/themes'
 import { Choice, Modal, Row, Segments, Sheet, syncDate } from './ui'
 
-export type Panel = 'profile' | 'saved' | 'filters' | 'calendar' | 'diff' | 'time' | 'about' | 'search' | 'rooms' | 'windows' | 'week'
+export type Panel = 'profile' | 'saved' | 'filters' | 'session' | 'calendar' | 'diff' | 'time' | 'about' | 'search' | 'rooms' | 'windows' | 'week'
 
 interface SettingsProps {
   data: Schedule
@@ -74,6 +74,7 @@ export function Settings({ data, filters, profiles, hidden, update, appearance, 
       </section>
       <section className="surface settings-group tools" aria-label="Инструменты и данные">
         <Row icon={SlidersHorizontal} click={() => open('filters')} value={hidden ? `Скрыто ${hidden}` : 'Все'}>Фильтры предметов</Row>
+        <Row icon={GraduationCap} click={() => open('session')}>Сессия и магистратура</Row>
         <Row icon={CalendarArrowDown} click={() => open('calendar')}>Экспорт в календарь (.ics)</Row>
         <Row icon={History} click={() => open('diff')}>История изменений</Row>
         <Row icon={Clock3} click={() => open('time')} value={timeModes.find(([key]) => key === time)?.[1]}>Режим времени</Row>

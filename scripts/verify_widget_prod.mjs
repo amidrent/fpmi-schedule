@@ -35,7 +35,7 @@ async function inspect(page, label) {
     await document.fonts.ready
     await Promise.allSettled(document.getAnimations().map(a => a.finished))
     const scope = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body
-    const boxes = [document.documentElement, scope, ...scope.querySelectorAll('.sheet, .sheet-body, .shell, .agenda, .day-strip, .settings-controls, .row, .widget, .lesson, .segments, .calendar, .month-grid, .preview, .room-grid')]
+    const boxes = [document.documentElement, scope, ...scope.querySelectorAll('.sheet, .sheet-body, .shell, .agenda, .day-strip, .settings-controls, .row, .widget, .lesson, .segments, .calendar, .month-grid, .preview, .room-grid, .session-levels button, .session-window, .session-schedules, .session-credits')]
     const nativeDate = document.querySelectorAll('input[type=date]').length
     const overflow = Math.max(...boxes.map(el => el.scrollWidth - el.clientWidth))
     const small = [...scope.querySelectorAll('button, a, summary, input, [role=button]')].filter(el => {
@@ -47,7 +47,7 @@ async function inspect(page, label) {
     const onest = [scope, ...scope.querySelectorAll('button, input, h1, h2')].every(el => getComputedStyle(el).fontFamily.startsWith('Onest'))
     const forbidden = document.body.innerText.match(/[·→]/gu) ?? []
     const bodyNums = getComputedStyle(document.body).fontVariantNumeric
-    const badTabular = [...scope.querySelectorAll('h1, h2, .profile-bar, .metric-pill, .dial, .room, button, .calendar, .month-grid span')].filter(el =>
+    const badTabular = [...scope.querySelectorAll('h1, h2, .profile-bar, .metric-pill, .dial, .room, button, .calendar, .month-grid span, .session-window *, .session-schedules a, .session-credits :not(.times)')].filter(el =>
       getComputedStyle(el).fontVariantNumeric !== 'proportional-nums').map(el => el.className || el.tagName)
     const badTimes = [...scope.querySelectorAll('.times')].filter(el =>
       !getComputedStyle(el).fontVariantNumeric.includes('tabular-nums')).length
@@ -152,11 +152,16 @@ async function fullSheetShot(page, name) {
     const body = el.querySelector('.sheet-body')
     return el.offsetHeight + body.scrollHeight - body.clientHeight + 50
   })
-  await page.setViewportSize({ width: viewport.width, height })
+  async function resize(size) {
+    await page.setViewportSize(size)
+    // The visualViewport resize event can land after setViewportSize resolves.
+    await page.waitForFunction(h => document.documentElement.style.getPropertyValue('--vvh') === `${h}px`, size.height)
+  }
+  await resize({ width: viewport.width, height })
   assert.equal(await sheet.locator('.sheet-body').evaluate(el => el.scrollHeight - el.clientHeight), 0)
   const png = await sheet.screenshot({ path: resolve(review, `${name}.png`), animations: 'disabled' })
   console.log(`${name}.png ${png.readUInt32BE(16)}x${png.readUInt32BE(20)}: PASS`)
-  await page.setViewportSize(viewport)
+  await resize(viewport)
 }
 
 async function checkPlanGestures(page) {
@@ -377,6 +382,42 @@ async function auditPreview(create, go, schedule) {
   console.log('Previews: search, room 521, teacher, group, stream, nested lessons, windows, Telegram Back, bookmarks, unchanged home and real notes: PASS')
 }
 
+async function checkSession(page, label, screenshotMode) {
+  const dialog = page.locator('dialog[open]').last()
+  const button = name => dialog.getByRole('button', { name, exact: true })
+  await page.getByRole('button', { name: 'Настройки', exact: true }).click()
+  await button('Сессия и магистратура').click()
+  assert.equal(await dialog.getAttribute('aria-label'), 'Сессия')
+  for (const [key, tab, range, credits] of [
+    ['bachelor', 'Бакалавриат', '4 — 23 января 2027', 0],
+    ['master', 'Магистратура RU', '28 декабря 2026 — 23 января 2027', 9],
+    ['master-en', 'Магистратура EN', '4 — 16 января 2027', 0],
+  ]) {
+    const bachelor = key === 'bachelor'
+    if (!bachelor) await button(tab).click()
+    assert.equal(await button(tab).getAttribute('aria-pressed'), 'true')
+    assert.equal(await dialog.locator('.sheet-body').evaluate(el => el.scrollTop), 0)
+    const text = await dialog.textContent()
+    assert.ok(text.includes(range) && text.includes('Полное расписание экзаменов ещё не опубликовано'), `${tab}: ${label}`)
+    assert.equal(text.includes('Зачёт по физкультуре'), bachelor)
+    assert.equal(await dialog.getByRole('listitem').count(), credits)
+    const links = await dialog.locator('a').evaluateAll(anchors => anchors.map(a => [a.href, a.target, a.rel]))
+    assert.equal(links.length, bachelor ? 2 : 5)
+    for (const [url, target, rel] of links) {
+      assert.ok(['https://fpmi.bsu.by', 'https://docs.google.com'].includes(new URL(url).origin))
+      assert.deepEqual([target, rel], ['_blank', 'noreferrer'])
+    }
+    const gids = links.map(([url]) => new URL(url).searchParams.get('gid')).filter(Boolean)
+    assert.deepEqual(gids, bachelor ? [] : ['1822285538', '1558323765', '291832291'])
+    if (screenshotMode) await fullSheetShot(page, `session-${key}-${screenshotMode}`)
+    else await inspect(page, `${tab} ${label}`)
+    if (credits) assert.ok(await dialog.locator('.sheet-body').evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop > 0 }))
+  }
+  await button('Закрыть').click()
+  assert.equal(await dialog.getAttribute('aria-label'), 'Настройки')
+  await button('Назад').click()
+}
+
 async function auditSchedules(create, go, schedule) {
   const legacy = await create(390, 844, 1)
   await legacy.addInitScript(() => Object.defineProperty(window, 'visualViewport', { value: undefined }))
@@ -404,6 +445,8 @@ async function auditSchedules(create, go, schedule) {
       await go(page, `${demo}&palette=${palette}&mode=${mode}`)
       await assertTheme(page, palette, mode)
       const home = await homeState(page)
+      await checkSession(page, label, palette === 'graphite' && width === 390 && mode)
+      assert.deepEqual(await homeState(page), home)
       await page.getByRole('button', { name: 'Вся неделя' }).click()
       const day = await trigger.getAttribute('value')
       await trigger.click()
@@ -436,6 +479,7 @@ async function auditSchedules(create, go, schedule) {
     }
     await page.context().close()
   }
+  console.log('Session: 3 levels x 4 palettes x 2 modes x 3 widths, credits, safe sources, scroll reset and unchanged home: PASS')
   console.log('Calendars and previews: 4 palettes x 2 modes x 3 widths, keyboard, focus, backdrop, semester bounds: PASS')
 }
 
@@ -765,7 +809,8 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     await page.context().setOffline(true)
     await page.reload({ waitUntil: 'domcontentloaded' }); await page.locator('.lesson').first().waitFor(); await audit('offline')
     await click('Поиск'); await query.fill(teacher); await page.locator('.result').first().waitFor(); await audit('offline-search'); await close()
-    console.log('Palettes, system mode, profiles, search, filters, rooms, windows, .ics, diff, Onest precache and offline reload: PASS')
+    await checkSession(page, 'offline reload')
+    console.log('Palettes, system mode, profiles, search, filters, rooms, windows, .ics, diff, Onest precache, offline reload and session: PASS')
     if (publish) await publish(page)
     const narrow = await create(320, 760, 1)
     await go(narrow, ''); await inspect(narrow, 'first run 320px')
