@@ -50,7 +50,8 @@ async function inspect(page, label) {
     const badTimes = [...scope.querySelectorAll('.times')].filter(el =>
       !getComputedStyle(el).fontVariantNumeric.includes('tabular-nums')).length
     const mapPins = scope.querySelectorAll('.lucide-map-pin').length
-    return { overflow, small, font, loaded, onest, forbidden, bodyNums, badTabular, badTimes, mapPins }
+    const mainBuildingLabels = [...scope.querySelectorAll('.room small')].filter(el => el.textContent?.trim() === 'ГК').length
+    return { overflow, small, font, loaded, onest, forbidden, bodyNums, badTabular, badTimes, mapPins, mainBuildingLabels }
   })
   assert.equal(result.overflow, 0, `${label}: horizontal overflow ${result.overflow}px`)
   assert.deepEqual(result.small, [], `${label}: tap targets below 44px: ${JSON.stringify(result.small)}`)
@@ -60,6 +61,7 @@ async function inspect(page, label) {
   assert.deepEqual(result.badTabular, [], `${label}: unexpected tabular-nums on ${JSON.stringify(result.badTabular)}`)
   assert.equal(result.badTimes, 0, `${label}: .times should keep tabular-nums`)
   assert.equal(result.mapPins, 0, `${label}: MapPin icon should not be used`)
+  assert.equal(result.mainBuildingLabels, 0, `${label}: main building ГК should be omitted in room labels`)
 }
 
 async function assertTheme(page, palette, mode, resolved = mode) {
@@ -281,7 +283,13 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     await query.fill(teacher); await page.locator('.result').first().waitFor(); await audit('search-teacher')
     await query.fill(schedule.facets.rooms[0]); await page.locator('.result').first().waitFor()
     assert.ok(await dialog.locator('.lucide-door-open').count() >= 1, 'Room search should use DoorOpen icon')
+    const shownRooms = await dialog.locator('.row-label').allInnerTexts()
+    assert.ok(shownRooms.length >= 1 && shownRooms.every(text => !text.includes('ГК')), `Room labels must omit ГК: ${JSON.stringify(shownRooms)}`)
     await audit('search-room')
+    await dialog.locator('.row-label').first().click()
+    assert.equal(await page.locator('.profile-bar').innerText(), `Ауд. ${shownRooms[0]}`)
+    await click(`Ауд. ${shownRooms[0]}`); await click('1 курс, 12А')
+    await click('Поиск')
     await query.fill('математический анализ'); await page.locator('.result').first().click(); await audit('search-details'); await close(); await close()
     await click('Фильтры'); await audit('filters'); await click('Лекция'); await click(/^Показать \(/)
     assert.equal(await page.locator('.actions .badge').innerText(), '1')

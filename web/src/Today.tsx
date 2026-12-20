@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, Clock3, DoorOpen, Search, Settings, SlidersHorizontal, UsersRound } from 'lucide-react'
-import { daySummary, lessonCount, lessonMeta, roomLabel, widgetSubject, type Clock } from './lib/agenda'
+import { buildingSuffix, daySummary, lessonCount, lessonMeta, roomLabel, widgetSubject, type Clock } from './lib/agenda'
 import type { Schedule, Slot, Week } from './lib/model'
 import { haptic } from './lib/telegram'
 import { addDays, dayLabel, days, effective, focusDate, inTerm, knownTime, longDays, monday, onDay, parity, validDate, weekday } from './lib/time'
@@ -36,7 +36,7 @@ function Lesson({ slot, time, details }: { slot: Slot; time?: string; details: (
       {slot.phase === 'conflict' && <small>Уточнить неделю</small>}
     </span>
     <span className="room" role="img" aria-label={roomLabel(slot)}>
-      {simple ? <><strong>{slot.roomNumber}</strong><small>{slot.building}</small></>
+      {simple ? <><strong>{slot.roomNumber}</strong>{buildingSuffix(slot.building) && <small>{slot.building}</small>}</>
         : <small>{slot.rooms.length > 1 ? `${slot.rooms.length} ауд.` : slot.roomRaw || '—'}</small>}
     </span>
   </button>

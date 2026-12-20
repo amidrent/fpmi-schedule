@@ -1,3 +1,4 @@
+import { formatRoom } from './agenda'
 import { kinds, type Group, type Slot, type Week } from './model'
 import { matchesPhase } from './time'
 
@@ -55,7 +56,7 @@ export function matches(s: Slot, f: Filters) {
 export function filterTitle(f: Filters) {
   if (f.q) return f.q
   if (f.t.length) return f.t.join(', ')
-  if (f.r.length) return `Ауд. ${f.r.join(', ')}`
+  if (f.r.length) return `Ауд. ${f.r.map(formatRoom).join(', ')}`
   if (f.a.length) return f.a.join(', ')
   const group = f.g.length ? `${f.g.join(', ')}${f.sg.join('/')}` : f.sg.length ? `Подгруппа ${f.sg.join('/')}` : ''
   const label = [f.c.length && `${f.c.join(', ')} курс`, group,

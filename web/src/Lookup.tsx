@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ChevronRight, Clock3, DoorOpen, Info, Users } from 'lucide-react'
-import { groupSummary, lessonMeta, numberLabel, roomLabel, subject } from './lib/agenda'
+import { formatRoom, groupSummary, lessonMeta, numberLabel, roomLabel, subject } from './lib/agenda'
 import { blank, matches, roomOptions, textKey, type Filters } from './lib/filters'
 import { kinds, phaseNames, type Schedule, type Slot } from './lib/model'
 import { teacherProfile } from './lib/profiles'
@@ -27,7 +27,7 @@ export function SearchSheet({ data, details, choose, close }: {
       : `Поиск по всем курсам: ${numberLabel(data.slots.length, 'занятие', 'занятия', 'занятий')}`}</p>
     {key && <>
       {teachers.slice(0, 3).map(t => <Row key={t} icon={Users} click={() => choose(teacherProfile(t))}>{t}</Row>)}
-      {rooms.slice(0, 3).map(r => <Row key={r} icon={DoorOpen} click={() => choose({ ...blank(), r: [r] })}>{r}</Row>)}
+      {rooms.slice(0, 3).map(r => <Row key={r} icon={DoorOpen} click={() => choose({ ...blank(), r: [r] })}>{formatRoom(r)}</Row>)}
       {results.slice(0, limit).map(s => <button key={s.id} className="row result" onClick={() => details(s)}>
         <span><strong>{subject(s.discipline)}</strong>
           <small>{days[s.weekday - 1]}, {timeLabel(effective(s))}, {roomLabel(s)}</small>
@@ -65,7 +65,7 @@ export function LessonSheet({ slot, data, close, choose, windows, hint }: {
     {slot.teachers.map(t => <Row key={t} click={() => choose(teacherProfile(t))}>{t}</Row>)}
     {!slot.teachers.length && <p>Не указаны</p>}
     <h3>Аудитория</h3>
-    {roomOptions(slot).map(r => <Row key={r} icon={DoorOpen} click={() => choose({ ...blank(), r: [r] })}>{r}</Row>)}
+    {roomOptions(slot).map(r => <Row key={r} icon={DoorOpen} click={() => choose({ ...blank(), r: [r] })}>{formatRoom(r)}</Row>)}
     {slot.rooms.length > 1 && <p className="note">В книге: {slot.roomRaw}</p>}
     {!slot.rooms.length && !slot.roomRaw && <p>Не указана</p>}
     <h3>Группы и поток</h3>

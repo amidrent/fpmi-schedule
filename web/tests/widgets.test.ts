@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { clockFor, daySummary, handoff, liveMetric, subject, thisMinute } from '../src/lib/agenda'
-import { blank, initialProfile } from '../src/lib/filters'
+import { clockFor, daySummary, formatRoom, handoff, liveMetric, roomLabel, subject, thisMinute } from '../src/lib/agenda'
+import { blank, filterTitle, initialProfile } from '../src/lib/filters'
 import { filterStats, groupProfile, pin, profileKey, profileLabel, subjectChoices, teacherProfile, validProfiles } from '../src/lib/profiles'
 import { minskNow } from '../src/lib/time'
 import { config, data, mondaySlot } from './data'
@@ -35,6 +35,15 @@ describe('widget metrics', () => {
     expect(handoff(third, lessons)).toBe('Последняя пара сегодня')
     expect(handoff({ ...first, rooms: [] }, lessons)).not.toContain('той же аудитории')
     expect(subject('МА')).toBe('Математический анализ')
+    expect(roomLabel(first)).toBe('440')
+    expect(roomLabel(third)).toBe('1013 ФМО')
+    expect(roomLabel({ ...first, rooms: ['ГК 436', 'ГФ 105'], roomRaw: '105 ГФ / 436' })).toBe('105 ГФ / 436')
+    expect(formatRoom('ГК 126')).toBe('126')
+    expect(formatRoom('ФМО 1008')).toBe('1008 ФМО')
+    expect(formatRoom('Дзержинского 5, 1,4эт')).toBe('Дзержинского 5, 1,4эт')
+    expect(filterTitle({ ...blank(), r: ['ГК 126'] })).toBe('Ауд. 126')
+    expect(filterTitle({ ...blank(), r: ['ФМО 1008'] })).toBe('Ауд. 1008 ФМО')
+    expect(filterTitle({ ...blank(), r: ['Дзержинского 5, 1,4эт'] })).toBe('Ауд. Дзержинского 5, 1,4эт')
   })
   it('uses the same intervals for the real and demo clocks, including exact boundaries', () => {
     const at = (time: string) => liveMetric(lessons, config, clock(time), 'all')

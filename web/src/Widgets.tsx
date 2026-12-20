@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { daySummary, followingLesson, lessonCount, lessonMeta, liveMetric, roomLabel, widgetSubject, thisMinute, type Clock } from './lib/agenda'
+import { buildingSuffix, daySummary, followingLesson, lessonCount, lessonMeta, liveMetric, roomLabel, widgetSubject, thisMinute, type Clock } from './lib/agenda'
 import type { Schedule, Slot, Week } from './lib/model'
 import { dayLabel, effective, inTerm, timeLabel } from './lib/time'
 import { freeRooms } from './lib/windows'
@@ -70,7 +70,7 @@ export function Widgets({ data, slots, lessons, date, week, now, open, details }
       </span>
       <span className="widget-copy">
         <strong>Свободные аудитории</strong>
-        <span className="widget-subtitle">{preview ? `${preview[1].slice(0, 3).join(', ')} ${preview[0]}${(count ?? 0) > 3 ? '…' : ''}`
+        <span className="widget-subtitle">{preview ? `${preview[1].slice(0, 3).join(', ')}${buildingSuffix(preview[0]) ? ` ${preview[0]}` : ''}${(count ?? 0) > 3 ? '…' : ''}`
           : rooms ? 'Все известные аудитории заняты' : 'Сегодня вне семестра'}</span>
       </span>
     </button>

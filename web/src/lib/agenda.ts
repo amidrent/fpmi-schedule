@@ -40,8 +40,21 @@ export function groupSummary(slot: Slot) {
   const groups = slot.groupKeys.map(key => key.split('-').slice(1).join(''))
   return `${slot.course} курс, ${groups.length === 1 ? 'группа' : 'группы'} ${groups.join(', ')}`
 }
+export const MAIN_BUILDING = 'ГК'
+const KNOWN_BUILDINGS = new Set(['ГК', 'ГФ', 'ММФ', 'ФМО', 'ФизФ', 'ХФ', 'ЮФ', 'ФФСН', 'Спорт', 'Онлайн'])
+export const buildingSuffix = (building: string) =>
+  !building || building === MAIN_BUILDING || building === 'Другое' ? '' : building
+export function formatRoom(room: string) {
+  const match = room.match(/^(\S+)\s+(\S+)$/)
+  if (!match || !KNOWN_BUILDINGS.has(match[1])) return room
+  const suffix = buildingSuffix(match[1])
+  return suffix ? `${match[2]} ${suffix}` : match[2]
+}
 export function roomLabel(slot: Slot) {
-  if (slot.rooms.length === 1 && slot.roomNumber) return `${slot.roomNumber} ${slot.building}`
+  if (slot.rooms.length === 1 && slot.roomNumber) {
+    const suffix = buildingSuffix(slot.building)
+    return suffix ? `${slot.roomNumber} ${suffix}` : slot.roomNumber
+  }
   return slot.roomRaw || 'Аудитория не указана'
 }
 
