@@ -88,7 +88,7 @@ Default theme is **Graphite** (`palette: "graphite"`, `mode: "system"` obeying O
 ## Typography & Russian Microcopy Discipline
 
 - Primary typeface is self-hosted OFL **`Onest`** (`400–700` variable WOFF2 bundled in `web/public/fonts/` for 100% offline PWA rendering) — chosen specifically for its soft, warm humanist Cyrillic letterforms matching Russian flagship mobile apps (replacing stiff mechanical `Inter`).
-- Use `font-variant-numeric: tabular-nums` on every clock time, duration countdown, room number, date numeral, and lesson count.
+- Use `font-variant-numeric: proportional-nums` by default for all headings, group codes (`8А..15А`, `1 курс, 12А`), room numbers (`1008 ФМО`), dates (`21 декабря`), pills, badges, dials, and buttons — in `Onest`, `tabular-nums` gives digit `1` excessive right sidebearing (`1 2А`, `1 1А`, `1 0м`). Reserve `font-variant-numeric: tabular-nums` strictly for vertically aligned clock-time columns (`.times`).
 - **ZERO AI-slop middot chaining (`·`) and ZERO Unicode arrows (`→`) in visible UI copy:** write natural Russian phrases or separate metadata spatially onto clean lines/columns (`1 курс, 12А`, `Васильков Д.М., лекция`, `09:50–11:15`, `Перерыв 25 мин`, `5 пар, до 16:15`, `Дальше в 11:25 — Математический анализ`). Never glue 3 unrelated fields together with `·` or prefix lines with `→`.
 - Never exceed `700` weight; keep headings at `600–700` with `-0.015em` tracking and secondary metadata at `400–500`.
 
@@ -106,7 +106,7 @@ Default theme is **Graphite** (`palette: "graphite"`, `mode: "system"` obeying O
 - **Main Dashboard Stack (natural ~1.7-screen vertical scroll — top to bottom):**
   1. **Floating Calm Header (`padding: 12px 0 14px`):** left circular `46×46px` `⚙️` Settings button (`surface-elevated`), right wide flexible pill (`46px` height, `pill` radius) showing active profile (`1 курс, 12А`) + embedded `🔍` search trigger (`46×46px` hit target).
   2. **Horizontal Peeking Widget Carousel (`scroll-snap-type: x mandatory`, `12px` gap):**
-     - **Card 1 (`78%` viewport width = `~304px` on `390px`, `min-height: 224–236px`, `32px` squircle radius, `22px` inner padding):** Live / Next Class metric widget. Flat matte surface with a BIG **`68×68px`** circular SVG progress ring (`50м` in `22px` bold tabular numerals), frosted/elevated top-right pill (`1008 ФМО`, `14px` weight `500`, generous `8px 14px` padding), generous vertical air before **`20–21px`** bold subject headline (`line-height: 1.24`), relaxed **`15px`** subtitle (`Преподаватель, лекция`) and a quiet separate time line (`09:50–11:15`). Room transitions live in lesson details, not the widget.
+     - **Card 1 (`78%` viewport width = `~304px` on `390px`, `min-height: 224–236px`, `32px` squircle radius, `22px` inner padding):** Live / Next Class metric widget. Flat matte surface with a BIG **`68×68px`** circular SVG progress ring (`50м` in `22px` bold proportional numerals), frosted/elevated top-right pill (`1008 ФМО`, `14px` weight `500`, generous `8px 14px` padding), generous vertical air before **`20–21px`** bold subject headline (`line-height: 1.24`), relaxed **`15px`** subtitle (`Преподаватель, лекция`) and a quiet separate time line (`09:50–11:15`). Room transitions live in lesson details, not the widget.
      - **Card 2 (`74%` viewport width, `min-height: 224–236px`, `32px` radius, peeks clearly on right edge):** Day Summary & Window widget with BIG `68×68px` 24-tick radial compass dial (`5 пар`), top-right pill (`до 16:15`), `20px` bold break/window headline (`Окно 25 мин в 12:50`), and `15px` muted campus summary (`2 корпуса: ФМО, ГК`).
      - **Card 3 (`74%` viewport width, `min-height: 224–236px`, `32px` radius):** Free Rooms Right Now widget with `68×68px` live count gauge (`18`), top-right pill (`Свободно`), `20px` bold headline (`Свободные аудитории`), and `15px` muted room preview (`400, 438, 521 ГК...`).
   3. **6-Day Monolithic Selector Strip (`26px` squircle panel, `padding: 10px 8px`):** 6 equal columns (`Пн`..`Сб`), generous height (`74px`), stacked weekday (`13px`) + bold date (`17px`) + subtle vertical class-load ticks (`|||||`). Active day uses elevated `control-thumb` `18px`-rounded highlight; Today/Saturday date uses quiet rose accent.
@@ -115,7 +115,7 @@ Default theme is **Graphite** (`palette: "graphite"`, `mode: "system"` obeying O
      - Lesson rows (**`min-height: 74px`**, `padding: 16px 0`, tap opens Lesson Detail sheet):
        - Left tabular column (`58px` width): bold start time (`09:50`, `16.5px`) over muted end time (`11:15`, `14px`), plus subtle `6px` emerald dot when live now.
        - Center fluid column: crisp subject title (`16.5px`, `600`, `line-height: 1.28`) over muted `Преподаватель, тип` (`14.5px`), with subtle `3px` semantic accent indicator.
-       - Right tabular column (`68px` right-aligned): bold room numeral (`1008`, `16.5px`) stacked above muted uppercase building (`ФМО`, `13px`).
+       - Right column (`68px` right-aligned): bold room numeral (`1008`, `16.5px`, proportional numerals) stacked above muted uppercase building (`ФМО`, `13px`).
      - Real break row (`>= 20 min` between lessons): quiet centered hairline band `Перерыв 25 мин`, `height: 38px`, `13.5px`.
      - Panel footer CTA (`margin-top: 18px`): full-width soft pill button inside the card (**`52px` height**, `16px` weight `600`, `surface-elevated` fill): **`Вся неделя ›`**.
   5. **3 Equal Quick-Action Squircle Tiles (`grid-template-columns: repeat(3, 1fr)`, `10px` gap, `26px` radius, `104px` height):**
@@ -139,7 +139,8 @@ Default theme is **Graphite** (`palette: "graphite"`, `mode: "system"` obeying O
 
 ## Do's and Don'ts
 
-- **Do** use self-hosted **`Onest`** for warm, readable Cyrillic typography across every heading, label, and tabular numeral.
+- **Do** use self-hosted **`Onest`** for warm, readable Cyrillic typography across every heading, label, and numeral (proportional by default; `tabular-nums` strictly on `.times`).
+- **Do** use `DoorOpen` (not `MapPin`) consistently for university rooms across the dashboard tile, search results, and lesson details.
 - **Do** keep neutral `Graphite` as the default palette in both light and dark modes; let `Twilight` be a crisp opt-in palette in Settings.
 - **Do** group related rows inside monolithic `30–32px` squircle sections with `1px` hairlines and generous vertical breathing room (~1.7–2.0 scroll screens).
 - **Do** preserve all real FPMI schedule features (profile switching, saved profiles, student/teacher mode, subgroup/week/subject/kind filters, live search, common windows, free rooms, `.ics` export, diff history, offline PWA SW) with zero fake data and zero personal names or ads.

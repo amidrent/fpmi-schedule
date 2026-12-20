@@ -44,12 +44,22 @@ async function inspect(page, label) {
     const loaded = [400, 500, 600, 700].every(w => document.fonts.check(`${w} 16px Onest`, 'Расписание 12А'))
     const onest = [scope, ...scope.querySelectorAll('button, input, h1, h2')].every(el => getComputedStyle(el).fontFamily.startsWith('Onest'))
     const forbidden = document.body.innerText.match(/[·→]/gu) ?? []
-    return { overflow, small, font, loaded, onest, forbidden }
+    const bodyNums = getComputedStyle(document.body).fontVariantNumeric
+    const badTabular = [...scope.querySelectorAll('h1, h2, .profile-bar, .metric-pill, .dial, .room, .day-strip button, .number-grid button')].filter(el =>
+      getComputedStyle(el).fontVariantNumeric.includes('tabular-nums')).map(el => el.className || el.tagName)
+    const badTimes = [...scope.querySelectorAll('.times')].filter(el =>
+      !getComputedStyle(el).fontVariantNumeric.includes('tabular-nums')).length
+    const mapPins = scope.querySelectorAll('.lucide-map-pin').length
+    return { overflow, small, font, loaded, onest, forbidden, bodyNums, badTabular, badTimes, mapPins }
   })
   assert.equal(result.overflow, 0, `${label}: horizontal overflow ${result.overflow}px`)
   assert.deepEqual(result.small, [], `${label}: tap targets below 44px: ${JSON.stringify(result.small)}`)
   assert.ok(result.font >= 2 && result.loaded && result.onest, `${label}: Onest not loaded: ${JSON.stringify(result)}`)
   assert.deepEqual(result.forbidden, [], `${label}: unexpected middot or arrow in visible text`)
+  assert.ok(!result.bodyNums.includes('tabular-nums'), `${label}: body should use proportional-nums, got ${result.bodyNums}`)
+  assert.deepEqual(result.badTabular, [], `${label}: unexpected tabular-nums on ${JSON.stringify(result.badTabular)}`)
+  assert.equal(result.badTimes, 0, `${label}: .times should keep tabular-nums`)
+  assert.equal(result.mapPins, 0, `${label}: MapPin icon should not be used`)
 }
 
 async function assertTheme(page, palette, mode, resolved = mode) {
@@ -269,7 +279,9 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     await click('Поиск'); await audit('search-empty')
     const query = page.getByRole('searchbox')
     await query.fill(teacher); await page.locator('.result').first().waitFor(); await audit('search-teacher')
-    await query.fill(schedule.facets.rooms[0]); await page.locator('.result').first().waitFor(); await audit('search-room')
+    await query.fill(schedule.facets.rooms[0]); await page.locator('.result').first().waitFor()
+    assert.ok(await dialog.locator('.lucide-door-open').count() >= 1, 'Room search should use DoorOpen icon')
+    await audit('search-room')
     await query.fill('математический анализ'); await page.locator('.result').first().click(); await audit('search-details'); await close(); await close()
     await click('Фильтры'); await audit('filters'); await click('Лекция'); await click(/^Показать \(/)
     assert.equal(await page.locator('.actions .badge').innerText(), '1')

@@ -15,7 +15,7 @@ html {
 }
 body {
   font: 500 1.03125rem/1.34 var(--font-sans);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
   font-optical-sizing: auto;
   letter-spacing: -.01em;
   -webkit-font-smoothing: antialiased;
@@ -34,7 +34,6 @@ button, input, a, summary {
   min-width: 44px;
   min-height: 44px;
   touch-action: manipulation;
-  font-variant-numeric: tabular-nums;
   -webkit-tap-highlight-color: transparent;
 }
 button, a, summary {
