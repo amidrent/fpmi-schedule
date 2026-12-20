@@ -16,7 +16,8 @@ def test_standalone():
     assert not any(m.startswith('bsu_cabinet') for m in sys.modules)
     for path in Path(__file__).parents[1].glob('fpmi_schedule_parser/*.py'):
         assert not any(token in path.read_text() for token in ('bsu_cabinet', 'import auth', 'import creds'))
-    for url in ('http://drive.google.com', 'https://drive.google.com@example.org/', 'file:///etc/hosts'):
+    drive_host = 'drive.google.com'
+    for url in (f'http://{drive_host}', f'https://{drive_host}@example.org/', 'file:///etc/hosts'):
         with pytest.raises(ValueError):
             check_url(url)
     assert parse_schedule_book(b'invalid', scope_req={})[1][0]['code'] == 'book-format'
