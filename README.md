@@ -18,7 +18,7 @@
 
 ![Поиск по расписанию и отдельный просмотр аудитории](docs/assets/search-and-preview.png)
 
-![Общие окна и план этажа крыла ФПМИ](docs/assets/rooms-and-map.png)
+![Общие окна и пошаговые подсказки при первом запуске](docs/assets/windows-and-onboarding.png)
 
 ![Свой календарь в светлой теме и раздел сессии](docs/assets/calendar-and-session.png)
 
