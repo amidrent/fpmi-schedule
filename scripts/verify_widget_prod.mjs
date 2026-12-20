@@ -36,7 +36,7 @@ async function inspect(page, label) {
     const scope = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body
     const boxes = [document.documentElement, scope, ...scope.querySelectorAll('.sheet, .sheet-body, .shell, .agenda, .day-strip, .settings-controls, .row, .widget, .lesson, .segments')]
     const overflow = Math.max(...boxes.map(el => el.scrollWidth - el.clientWidth))
-    const small = [...scope.querySelectorAll('button, a, summary, input')].filter(el => {
+    const small = [...scope.querySelectorAll('button, a, summary, input, [role=button]')].filter(el => {
       const r = el.getBoundingClientRect()
       return r.width && r.height && (r.width < 43.99 || r.height < 43.99)
     }).map(el => [el.tagName, el.className, el.offsetWidth, el.offsetHeight])
@@ -51,7 +51,10 @@ async function inspect(page, label) {
       !getComputedStyle(el).fontVariantNumeric.includes('tabular-nums')).length
     const mapPins = scope.querySelectorAll('.lucide-map-pin').length
     const mainBuildingLabels = [...scope.querySelectorAll('.room small')].filter(el => el.textContent?.trim() === 'ГК').length
-    return { overflow, small, font, loaded, onest, forbidden, bodyNums, badTabular, badTimes, mapPins, mainBuildingLabels }
+    const badMapNums = [...scope.querySelectorAll('.campus-map, .campus-map *')].filter(el =>
+      !el.closest('.times') && getComputedStyle(el).fontVariantNumeric !== 'proportional-nums').map(el => el.tagName)
+    const forbiddenMap = document.body.innerHTML.match(/лифт|data-service="lift"/giu) ?? []
+    return { overflow, small, font, loaded, onest, forbidden, bodyNums, badTabular, badTimes, mapPins, mainBuildingLabels, badMapNums, forbiddenMap }
   })
   assert.equal(result.overflow, 0, `${label}: horizontal overflow ${result.overflow}px`)
   assert.deepEqual(result.small, [], `${label}: tap targets below 44px: ${JSON.stringify(result.small)}`)
@@ -61,6 +64,8 @@ async function inspect(page, label) {
   assert.deepEqual(result.badTabular, [], `${label}: unexpected tabular-nums on ${JSON.stringify(result.badTabular)}`)
   assert.equal(result.badTimes, 0, `${label}: .times should keep tabular-nums`)
   assert.equal(result.mapPins, 0, `${label}: MapPin icon should not be used`)
+  assert.deepEqual(result.badMapNums, [], `${label}: map labels must use proportional-nums`)
+  assert.deepEqual(result.forbiddenMap, [], `${label}: nonexistent service in DOM`)
   assert.equal(result.mainBuildingLabels, 0, `${label}: main building ГК should be omitted in room labels`)
 }
 
@@ -132,6 +137,145 @@ export async function confirmedHash(page) {
       })
     } finally { db.close() }
   })
+}
+
+// Expand only the viewport, not the content or CSS, to include the whole scrollable sheet in review PNGs.
+async function mapShot(page, name) {
+  await inspect(page, name)
+  if (!review) return
+  const viewport = page.viewportSize()
+  const sheet = page.locator('dialog[open] .sheet').last()
+  const height = await sheet.evaluate(el => {
+    const body = el.querySelector('.sheet-body')
+    return el.offsetHeight + body.scrollHeight - body.clientHeight + 50
+  })
+  await page.setViewportSize({ width: viewport.width, height })
+  assert.equal(await sheet.locator('.sheet-body').evaluate(el => el.scrollHeight - el.clientHeight), 0)
+  const png = await sheet.screenshot({ path: resolve(review, `${name}.png`), animations: 'disabled' })
+  console.log(`${name}.png ${png.readUInt32BE(16)}x${png.readUInt32BE(20)}: PASS`)
+  await page.setViewportSize(viewport)
+}
+
+async function checkPlanGestures(page) {
+  const canvas = page.locator('.cad-plan')
+  await canvas.evaluate(el => el.scrollIntoView({ block: 'center' }))
+  const box = await canvas.boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2
+  const transform = () => canvas.locator(':scope > g').getAttribute('transform')
+  const zoom = async () => Number(await canvas.getAttribute('data-zoom'))
+  const fit = () => page.getByRole('button', { name: 'Весь этаж' }).click()
+  const scroll = () => page.locator('.sheet-body').evaluate(el => el.scrollTop)
+  const before = await scroll()
+  await page.mouse.move(box.x + 8, y); await page.mouse.wheel(0, 45)
+  await page.waitForFunction(top => document.querySelector('.sheet-body').scrollTop > top, before)
+  assert.equal(await zoom(), 1, 'Scrolling the margin must not zoom')
+  await page.mouse.move(x, y); await page.mouse.wheel(0, -120)
+  await page.waitForFunction(() => Number(document.querySelector('.cad-plan').dataset.zoom) > 1)
+  const start = await transform()
+  await page.mouse.down(); await page.mouse.move(x + 30, y - 45, { steps: 4 }); await page.mouse.up()
+  assert.notEqual(await transform(), start, 'Drag should pan the enlarged drawing')
+  await fit(); assert.equal(await zoom(), 1)
+  await page.getByRole('button', { name: 'Увеличить' }).click(); assert.ok(await zoom() > 1)
+  await page.getByRole('button', { name: 'Уменьшить' }).click(); assert.equal(await zoom(), 1)
+  const touch = await page.context().newCDPSession(page)
+  for (const distance of [32, 46, 62, 0]) {
+    await touch.send('Input.dispatchTouchEvent', {
+      type: distance === 32 ? 'touchStart' : distance ? 'touchMove' : 'touchEnd',
+      touchPoints: distance ? [{ id: 1, x, y: y - distance }, { id: 2, x, y: y + distance }] : [],
+    })
+  }
+  assert.ok(await zoom() > 1.5, 'Pinch should enlarge the drawing')
+  await fit(); await touch.detach()
+}
+
+async function auditCampus(create, go, schedule) {
+  const src = resolve(web, 'src')
+  for (const file of await readdir(src, { recursive: true, withFileTypes: true })) {
+    if (file.isFile()) assert.doesNotMatch(await readFile(resolve(file.parentPath, file.name), 'utf8'), /лифт/iu, file.name)
+  }
+  const page = await create(390, 844, 2)
+  const dialog = page.locator('dialog[open]').last()
+  const button = name => dialog.getByRole('button', { name, exact: typeof name === 'string' })
+  const click = name => button(name).click()
+  const active = async name => assert.equal(await button(name).getAttribute('aria-pressed'), 'true', name)
+  async function checkRoom(number) {
+    assert.equal(await dialog.locator('.cad-room[aria-pressed=true]').getAttribute('data-room'), number)
+    assert.equal(await dialog.locator('.map-info h2').innerText(), `Аудитория ${number}`)
+    assert.match(await dialog.locator('.map-status').first().innerText(), /^(Занята \d{2}:\d{2}–|Свободна (?:до|с) \d{2}:\d{2})/u)
+  }
+  for (const [palette] of palettes) for (const mode of ['dark', 'light']) {
+    const key = `${palette}-${mode}`
+    await go(page, `?demo=class&palette=${palette}&mode=${mode}`)
+    await assertTheme(page, palette, mode)
+    await page.getByRole('button', { name: 'Аудитории', exact: true }).click()
+    await active('Список')
+    assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(r => /\/CampusMap-.*\.js$/u.test(r.name))), false)
+    await click('План этажа'); await dialog.locator('.cad-plan').waitFor()
+    await active('4 этаж'); await click(/^2-я пара,/u); await checkRoom('438')
+    await inspect(page, `floor ${key}`)
+    if (key === 'twilight-dark') await mapShot(page, 'map-floor4-twilight')
+    if (key === 'graphite-dark') {
+      assert.match(await dialog.innerText(), /Деканат/u)
+      assert.equal(await dialog.locator('.cad-room').count(), 13)
+      assert.equal(await dialog.locator('.map-bells button').count(), schedule.bells.length + 1)
+      await mapShot(page, 'map-floor4-dark')
+      await checkPlanGestures(page)
+      await dialog.locator('[data-room="400а"]').tap(); await checkRoom('400а')
+      await click('5 этаж'); await active('5 этаж'); await checkRoom('500')
+      assert.equal(await dialog.locator('.cad-room').count(), 17)
+      await mapShot(page, 'map-floor5-dark')
+      await dialog.locator('[data-room="521а"]').tap(); await checkRoom('521а')
+      await click('Вт'); await active('Вт'); await click(/^8-я пара,/u); await checkRoom('521а')
+      await click(/^Сейчас/u); await active('Пн'); await checkRoom('521а')
+      for (const [floor, count] of [[1, 3], [2, 1], [3, 0]]) {
+        await click(`${floor} этаж`); await inspect(page, `floor ${floor}`)
+        assert.equal(await dialog.locator('.cad-room').count(), count)
+      }
+      await click('4 этаж'); await checkRoom('400а')
+    }
+    await click('Кампус'); await dialog.locator('.map-osm').waitFor()
+    await inspect(page, `campus ${key}`)
+    const text = await dialog.innerText()
+    assert.match(text, /© OpenStreetMap contributors/u); assert.doesNotMatch(text, /\d+\s*мин/iu)
+    assert.match(text, /50 м/u); assert.match(text, /34 аудитории/u)
+    if (palette === 'graphite') await mapShot(page, `map-campus-${mode}`)
+    await button(/^ФПМИ \(ГК\)/u).tap(); await active('План этажа'); await dialog.locator('.cad-plan').waitFor()
+  }
+  await click('Закрыть')
+  await page.getByRole('button', { name: 'Поиск', exact: true }).click()
+  await dialog.getByRole('searchbox').fill('ГК 521а'); await dialog.locator('.result').first().click()
+  assert.equal(await button('Показать на плане').locator('.lucide-door-open').count(), 1)
+  await click('Показать на плане'); await active('План этажа'); await active('5 этаж'); await checkRoom('521а')
+  assert.match(await dialog.locator('.map-status').first().innerText(), /^Занята /u)
+  await inspect(page, 'lesson plan'); await click('Закрыть'); await button('Показать на плане').waitFor()
+  await click('Закрыть'); await click('Закрыть')
+  await page.locator('.primary-widget').click()
+  assert.equal(await button('Показать на плане').count(), 0, 'No plan for a ФМО lesson')
+  await click('Закрыть')
+  await page.getByRole('button', { name: 'Вся неделя' }).click(); await click('Предыдущая неделя')
+  const monday = await dialog.locator('.week-nav input').inputValue()
+  await dialog.locator('.week-day').first().click()
+  await dialog.locator('.lesson').filter({ has: page.locator('.room[aria-label="438"]') }).first().click()
+  await click('Показать на плане'); await checkRoom('438'); await active('4 этаж')
+  assert.equal(await dialog.locator('.map-date input').inputValue(), monday, 'Keep the date from the opened week')
+  await click('Сб'); await click(/^8-я пара,/u)
+  const saturday = await dialog.locator('.map-date input').inputValue()
+  await click('Список')
+  assert.equal(await dialog.locator('input[type=date]').inputValue(), saturday)
+  assert.equal(await dialog.locator('.window-bells button').last().getAttribute('aria-pressed'), 'true')
+  await page.context().close()
+  for (const width of [320, 1440]) {
+    const screen = await create(width, 800, 1)
+    await go(screen, dark)
+    if (width === 320) await screen.context().setOffline(true)
+    for (const name of ['Аудитории', 'План этажа', '5 этаж', 'Кампус']) {
+      await screen.getByRole('button', { name, exact: true }).click()
+      if (name === 'План этажа') await screen.locator('.cad-plan').waitFor()
+      if (name === 'Кампус') await screen.locator('.map-osm').waitFor()
+      await inspect(screen, `${name} ${width}px`)
+    }
+    await screen.context().close()
+  }
+  console.log('Campus: lazy list, offline plan, all floors, lesson date, pan/zoom, OSM, 8 themes, widths 320/390/1440px: PASS')
 }
 
 export async function auditWidgets(base, { publish, save = true } = {}) {
@@ -252,7 +396,8 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     await page.waitForFunction(() => Math.abs(document.querySelector('.widget:nth-child(2)').getBoundingClientRect().left - 16) < 1)
     await audit('compass'); await page.locator('.widget').nth(1).click(); await audit('windows')
     await page.locator('.window-bells button').first().click(); await audit('window-rooms')
-    assert.match(await dialog.innerText(), /Свободные аудитории/); await close()
+    assert.match(await dialog.innerText(), /Свободные аудитории/)
+    assert.equal(await button('План этажа').count(), 0, 'Common windows must only show the room list'); await close()
     await click('На дату'); await page.locator('.window-day').waitFor(); await audit('window-date')
     await click('На неделю'); assert.equal(await page.locator('.window-day').count(), 6)
     const teacher = schedule.facets.teachers[0]
@@ -330,6 +475,7 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     await go(narrow, ''); await inspect(narrow, 'real-time 320px')
     await narrow.getByRole('button', { name: 'Настройки' }).click(); await inspect(narrow, 'settings 320px')
     assert.match(await narrow.getByRole('dialog').innerText(), /Реальное/)
+    await auditCampus(create, go, schedule)
     assert.deepEqual(errors, [])
     console.log('Chromium: 0 console errors, 0 page errors, 0px horizontal overflow, all targets >=44px, no middots or arrows')
   } finally {

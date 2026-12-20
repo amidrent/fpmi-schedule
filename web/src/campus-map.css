@@ -1,0 +1,166 @@
+.sheet:has(.campus-map) {
+  padding-inline: max(var(--left), 12px) max(var(--right), 12px);
+  background: var(--ground);
+}
+.sheet:has(.campus-map) .sheet-body { scrollbar-width: none; }
+.campus-map {
+  --paper: color-mix(in srgb, var(--ground) 33%, var(--surface));
+  --grid: color-mix(in srgb, var(--ink-primary) 4%, transparent);
+  --wall: color-mix(in srgb, var(--ink-primary) 58%, var(--ink-secondary));
+  --line: color-mix(in srgb, var(--ink-secondary) 84%, var(--surface));
+  --busy: color-mix(in srgb, var(--ink-primary) 11%, var(--surface));
+  --free: color-mix(in srgb, var(--status-live) 25%, var(--surface));
+  --inset: 18px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap);
+  font-variant-numeric: proportional-nums;
+}
+.campus-map header, .map-date, .map-credit, .map-key {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+}
+.campus-map header small { text-align: right; }
+.campus-map > .note { margin: 4px 10px 0; }
+.campus-map svg { display: block; }
+.map-free { color: color-mix(in srgb, var(--status-live) 84%, var(--ink-primary)); }
+.map-filters { padding: 20px var(--inset) 18px; }
+.map-facade { width: 100%; margin-block: 14px 8px; color: var(--ink-muted); }
+.map-date { margin-bottom: 6px; }
+.map-date .date-picker > span { background: none; font-size: .9375rem; padding: 0; }
+.map-date input { min-width: 0; }
+.map-date small { text-align: right; }
+.map-bells {
+  position: relative; display: flex; gap: 7px; overflow-x: auto; margin: 12px calc(-1 * var(--inset)) 0;
+  padding-inline: var(--inset); scroll-padding-inline: var(--inset); scrollbar-width: none;
+  scroll-snap-type: x proximity; overscroll-behavior-inline: contain;
+  mask-image: linear-gradient(90deg, transparent, var(--ink-primary) 4%, var(--ink-primary) 96%, transparent);
+}
+.map-bells button {
+  flex: none; padding-inline: 10px; height: 56px; min-width: 63px; font-size: .9375rem; font-weight: 600;
+  background: var(--surface-elevated); border-radius: 23px; scroll-snap-align: start;
+}
+.map-bells button:first-child { min-width: 86px; }
+.map-bells small { font-size: .8125rem; white-space: nowrap; }
+.map-bells [aria-pressed='true'], .cad-floors button[aria-pressed='true'] { color: var(--surface); background: var(--ink-primary); }
+.map-bells [aria-pressed='true'] small { color: inherit; font-weight: 500; }
+.map-bells button:focus-visible, .cad-floors button:focus-visible { outline-color: var(--status-date-accent); }
+
+/* Leave the side margins scrollable even when the plan is taller than the sheet. */
+.map-plan { container-type: inline-size; overflow: clip; }
+.map-plan header { padding: 20px var(--inset) 17px; }
+.cad-board {
+  position: relative; isolation: isolate; overflow: hidden; height: clamp(720px, 225cqi, 916px);
+  background-color: var(--paper); border-block: 1px solid var(--hairline);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px; background-position: center; user-select: none; -webkit-user-select: none;
+}
+.cad-plan {
+  position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; touch-action: none;
+  cursor: grab; shape-rendering: geometricPrecision; text-anchor: middle;
+}
+.cad-plan:active { cursor: grabbing; }
+.cad-cut { fill: color-mix(in srgb, var(--ink-muted) 80%, var(--surface)); stroke: var(--wall); stroke-width: 1.15; }
+.cad-thin { fill: none; stroke: var(--line); stroke-width: 1.05; }
+.cad-annotations { fill: var(--soft-ink); font-size: 13px; letter-spacing: 0; }
+.cad-service { fill: var(--soft-ink); font-size: 11.6px; font-weight: 600; letter-spacing: -.24px; }
+.cad-room { fill: var(--busy); cursor: pointer; outline: none; }
+.cad-room text { fill: var(--ink-primary); font-size: 16.8px; font-weight: 650; letter-spacing: -.45px; pointer-events: none; }
+.cad-room[data-free='true'] { fill: var(--free); }
+.cad-room[data-free='true'] text { fill: color-mix(in srgb, var(--status-live) 44%, var(--ink-primary)); }
+.cad-room:focus-visible rect:first-child { stroke: var(--ink-primary); stroke-width: 3px; stroke-dasharray: 4 2; }
+.cad-selection { fill: none; stroke: var(--status-date-accent); stroke-width: 2.7; pointer-events: none; }
+.cad-margin {
+  position: absolute; inset-block: 0; width: 24%; padding-top: 18px; text-align: center;
+  font-size: .875rem; font-weight: 600; touch-action: pan-y;
+}
+.cad-margin.right { right: 0; }
+.cad-margin small, .cad-floors small { font-size: .8125rem; }
+.cad-floors, .cad-zoom {
+  position: absolute; top: 17%; width: 24%; display: flex; flex-direction: column; gap: 9px;
+  align-items: center; pointer-events: none;
+}
+.cad-floors { left: 0; }
+.cad-zoom { right: 0; }
+.cad-floors > div, .cad-zoom > div, .cad-zoom > button {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: auto;
+  background: var(--control-track); padding: 4px; border: 1px solid var(--hairline); border-radius: var(--pill);
+  box-shadow: var(--thumb-shadow);
+}
+.cad-floors button { color: var(--soft-ink); font-size: 1rem; font-weight: 600; border-radius: 50%; }
+.cad-zoom > div, .cad-zoom > button { padding: 1px; background: var(--floating); }
+.cad-zoom > div { margin-top: 27px; }
+.cad-zoom > div button { display: grid; place-items: center; width: 46px; height: 46px; }
+.cad-zoom > div button + button { border-top: 1px solid var(--track-edge); }
+.cad-zoom > button { font-size: .78125rem; line-height: 1.2; width: 72px; }
+[data-zoomed='true'] .cad-margin { width: 5%; font-size: 0; }
+[data-zoomed='true'] :is(.cad-margin, .cad-floors) small { display: none; }
+[data-zoomed='true'] .cad-floors { top: 12px; width: 100%; }
+[data-zoomed='true'] .cad-floors > div { flex-direction: row; }
+[data-zoomed='true'] .cad-zoom { right: 7px; width: 52px; }
+[data-zoomed='true'] .cad-zoom > button { width: 52px; padding-inline: 5px; border-radius: 19px; }
+.map-key { padding: 18px var(--inset) 20px; font-size: .8125rem; color: var(--soft-ink); }
+.map-key span { display: flex; align-items: center; gap: 6px; }
+.map-key span::before { content: ''; width: 14px; height: 14px; border: 1px solid var(--line); background: var(--busy); border-radius: 4px; }
+.map-key span:first-child::before { background: var(--free); border-color: var(--status-live); }
+.map-key span:last-child::before { background: none; border: 2px solid var(--status-date-accent); }
+.map-info { padding: 15px var(--inset) 22px; }
+.map-info header { justify-content: flex-start; margin-bottom: 5px; }
+.map-info header h2 { font-size: 1.25rem; }
+.map-info header small { margin-left: auto; }
+.map-info button { background: var(--surface-elevated); }
+.sheet-body .map-status:not(.note) { font-size: 1.03125rem; font-weight: 600; margin: 18px 0 8px; }
+.map-info div small { margin-top: 4px; }
+.map-info h3 { border-top: 1px solid var(--hairline); padding-top: 18px; }
+.map-next { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 12px; padding-block: 15px; font-size: 1rem; }
+.map-next + .map-next { border-top: 1px solid var(--hairline); }
+.map-next:last-child { padding-bottom: 0; }
+.map-next .times { font-weight: 600; }
+
+/* Local vector map: streets and paths are deliberately below building labels in contrast. */
+.map-area {
+  --map-base: color-mix(in srgb, var(--ink-primary) 5%, var(--ground));
+  --road: color-mix(in srgb, var(--ink-primary) 14%, var(--map-base));
+  --map-line: color-mix(in srgb, var(--ink-primary) 35%, var(--map-base));
+  overflow: clip;
+}
+[data-resolved='light'] .map-area { --map-base: var(--ground); --road: var(--surface); }
+.map-osm { width: 100%; background: var(--map-base); text-anchor: middle; stroke-linejoin: round; }
+.map-osm .lawns { fill: color-mix(in srgb, var(--ink-primary) 6%, var(--map-base)); }
+.map-osm .streets { stroke: var(--road); stroke-width: 10; fill: none; }
+.map-osm .drives { stroke: var(--road); stroke-width: 4.4; fill: none; }
+.map-osm .walks { stroke: var(--map-line); stroke-width: 1.65; fill: none; stroke-linecap: round; opacity: .85; }
+.map-osm .blocks { fill: color-mix(in srgb, var(--ink-primary) 12%, var(--map-base)); stroke: var(--track-edge); }
+.map-osm :is(.faculty, .connector) { fill: color-mix(in srgb, var(--ink-primary) 29%, var(--map-base)); stroke: var(--map-line); stroke-width: 1.3; }
+.map-osm text {
+  fill: var(--ink-primary); stroke: var(--map-base); paint-order: stroke; stroke-width: 4.5;
+  font-size: 16.8px; font-weight: 660; letter-spacing: -.4px;
+}
+.map-streets text { fill: var(--soft-ink); stroke-width: 3; font-weight: 500; font-size: 13px; letter-spacing: .08px; }
+.map-wing { color: var(--status-date-accent); cursor: pointer; }
+.map-wing .wing { fill: color-mix(in srgb, currentColor 68%, var(--surface)); stroke: currentColor; stroke-width: 2.4; }
+.map-wing text { fill: currentColor; font-size: 17.5px; font-weight: 700; stroke-width: 5.5; }
+.map-credit { padding-block: 5px; color: var(--soft-ink); font-size: .75rem; }
+.map-credit span { margin-left: var(--inset); width: calc(100% * 50 / 478); text-align: center; white-space: nowrap; }
+.map-credit span::after { content: ''; display: block; margin-top: 2px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px; }
+.map-credit a { display: flex; align-items: center; margin-right: var(--inset); font-weight: 400; }
+.map-directory { padding: 20px var(--inset) 6px; }
+.map-directory header { margin-bottom: 7px; }
+.map-directory .row { padding-block: 16px; }
+.map-directory .row > small { flex: none; }
+.map-directory button strong { color: var(--status-date-accent); }
+@media (hover: hover) and (pointer: fine) {
+  .cad-room:hover rect:first-child { stroke: var(--soft-ink); stroke-width: 2; }
+  .map-credit a:hover { text-decoration: underline; }
+  .map-wing:hover .wing { stroke: var(--ink-primary); }
+}
+@media (max-width: 374px) {
+  .campus-map { --inset: 12px; }
+  .map-days { margin-inline: -6px; }
+  .map-date, .map-info header { gap: 5px; }
+  .map-date .date-picker > span, .map-date small, .campus-map header small, .map-directory small { font-size: .8125rem; }
+  .map-info header h2 { font-size: 1.0625rem; }
+  .cad-margin { width: 22%; font-size: .8125rem; padding-top: 10px; }
+  .cad-floors, .cad-zoom { width: 20%; }
+  .cad-margin small { font-size: .75rem; }
+  .cad-zoom > button { width: 54px; padding-inline: 6px; border-radius: 19px; }
+  .map-key { font-size: .75rem; }
+  .map-key span { gap: 4px; }
+}

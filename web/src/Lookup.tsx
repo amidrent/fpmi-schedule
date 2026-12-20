@@ -46,8 +46,8 @@ const issues: Record<string, string> = {
   'bounds-ambiguous': 'Период занятий требует уточнения',
 }
 
-export function LessonSheet({ slot, data, close, choose, windows, hint }: {
-  slot: Slot; data: Schedule; close: () => void; choose: (f: Filters) => void; windows: () => void; hint?: string
+export function LessonSheet({ slot, data, close, choose, windows, plan, hint }: {
+  slot: Slot; data: Schedule; close: () => void; choose: (f: Filters) => void; windows: () => void; plan: () => void; hint?: string
 }) {
   const pair = data.bells.find(b => b.start === effective(slot).start)?.pair
   const { from, to } = limits(slot, data.semesterConfig)
@@ -66,6 +66,8 @@ export function LessonSheet({ slot, data, close, choose, windows, hint }: {
     {!slot.teachers.length && <p>Не указаны</p>}
     <h3>Аудитория</h3>
     {roomOptions(slot).map(r => <Row key={r} icon={DoorOpen} click={() => choose({ ...blank(), r: [r] })}>{formatRoom(r)}</Row>)}
+    {slot.building === 'ГК' && slot.rooms.length === 1 && slot.roomNumber &&
+      <button className="pill" onClick={plan}><DoorOpen size={18} />Показать на плане</button>}
     {slot.rooms.length > 1 && <p className="note">В книге: {slot.roomRaw}</p>}
     {!slot.rooms.length && !slot.roomRaw && <p>Не указана</p>}
     <h3>Группы и поток</h3>

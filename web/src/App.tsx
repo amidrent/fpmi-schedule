@@ -76,7 +76,7 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
   })
   const [settings, setSettings] = useState(false)
   const [panel, setPanel] = useState<Panel>()
-  const [lesson, setLesson] = useState<Slot>()
+  const [lesson, setLesson] = useState<{ slot: Slot; day: string; plan?: boolean }>()
   const [participants, setParticipants] = useState<Target[]>()
   const [toSave, setToSave] = useState<Filters>()
   const [offlineReady, setOfflineReady] = useState(false)
@@ -147,8 +147,9 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
     if (panel === 'diff') acknowledge()
     setPanel(panel)
   }
-  const agenda = { data, slots, date, select, week: filters.p, now, details: setLesson }
-  const today = lesson && !panel && date === now.date ? onDay(slots, date, config) : []
+  function details(slot: Slot, day = date) { setLesson({ slot, day }) }
+  const agenda = { data, slots, date, select, week: filters.p, now, details }
+  const today = lesson && !panel && lesson.day === now.date ? onDay(slots, lesson.day, config) : []
   return <div className="shell" data-density={density}>
     {stale && <p className="notice" role="status"><WifiOff size={17} />Сохранённая версия от {syncDate(data.generatedAt)}</p>}
     {appUpdated && <button className="notice" onClick={() => location.reload()}><RefreshCw size={17} />Доступно обновление. Обновить</button>}
@@ -158,7 +159,7 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
     {settings && <Settings {...{ data, filters, profiles, update, appearance, density, time, open }} hidden={stats.hidden}
       setAppearance={changeAppearance} setDensity={v => { setDensity(v); save('density', v) }} close={() => setSettings(false)} />}
     {panel === 'week' && <WeekSheet {...agenda} close={close} />}
-    {panel === 'search' && <SearchSheet data={data} details={setLesson} choose={choose} close={close} />}
+    {panel === 'search' && <SearchSheet data={data} details={details} choose={choose} close={close} />}
     {panel === 'profile' && <ProfilePicker {...{ data, filters, profiles, choose, close }} saved={() => open('saved')} />}
     {panel === 'saved' && <SavedProfiles {...{ profiles, home, choose, close }} filters={toSave ?? filters}
       update={(items, key) => { setProfiles(items); setHome(key); save('profiles', items); save('homeKey', key) }} />}
@@ -170,8 +171,9 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
     {panel === 'about' && <AboutSheet data={data} url={shareUrl(filters, date).href} close={close} />}
     {panel === 'rooms' && <Rooms {...{ data, date, now, close }} />}
     {panel === 'windows' && <Windows {...{ data, date, now, close }} selected={participants ?? []} setSelected={setParticipants} />}
-    {lesson && <LessonSheet data={data} slot={lesson} choose={choose} close={() => setLesson(undefined)}
-      hint={today.includes(lesson) ? handoff(lesson, today) : undefined}
-      windows={() => { setParticipants(suggestedTargets(data, filters, lesson)); setLesson(undefined); setPanel('windows') }} />}
+    {lesson && <LessonSheet data={data} slot={lesson.slot} choose={choose} close={() => setLesson(undefined)}
+      hint={today.includes(lesson.slot) ? handoff(lesson.slot, today) : undefined} plan={() => setLesson({ ...lesson, plan: true })}
+      windows={() => { setParticipants(suggestedTargets(data, filters, lesson.slot)); setLesson(undefined); setPanel('windows') }} />}
+    {lesson?.plan && <Rooms data={data} date={lesson.day} now={now} focus={lesson.slot} close={() => setLesson({ ...lesson, plan: false })} />}
   </div>
 }

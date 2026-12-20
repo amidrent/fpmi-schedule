@@ -1,16 +1,29 @@
-import { useMemo, useState } from 'react'
+import { Component, lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
 import { ChevronRight, Plus, X } from 'lucide-react'
 import { numberLabel, thisMinute, type Clock } from './lib/agenda'
 import { textKey, type Filters } from './lib/filters'
 import type { Bell, Schedule, Slot, Week } from './lib/model'
 import { haptic } from './lib/telegram'
 import { addDays, dayLabel, days, inTerm, longDays, monday, parity, timeLabel, validDate, weekday } from './lib/time'
-import { freeRooms, freeWindows, groupTarget, targetLabel, targets, teacherTarget, type Period, type Target } from './lib/windows'
+import { freeRooms, freeWindows, groupTarget, lessonPeriod, targetLabel, targets, teacherTarget, type Period, type Target } from './lib/windows'
 import { Choice, DatePicker, SearchField, Segments, Sheet, weekOptions } from './ui'
 
 const modes = [['regular', 'Регулярно'], ['date', 'На дату'], ['week', 'На неделю']] as const
 type Mode = typeof modes[number][0]
 type RoomChoice = { period: Period; bell: Bell }
+const roomViews = [['list', 'Список'], ['floor', 'План этажа'], ['campus', 'Кампус']] as const
+type RoomView = typeof roomViews[number][0]
+const CampusMap = lazy(() => import('./CampusMap'))
+
+class MapBoundary extends Component<{ children: ReactNode; back: () => void }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return <div role="alert"><p className="note">Не удалось открыть карту. Список аудиторий доступен.</p>
+      <button className="primary" onClick={this.props.back}>Вернуться к списку</button></div>
+  }
+}
 
 export function suggestedTargets(data: Schedule, f: Filters, lesson?: Slot): Target[] {
   if (lesson) return [...lesson.groupKeys.slice(0, 1).map(groupTarget), ...lesson.teachers.slice(0, 1).map(teacherTarget)]
@@ -37,24 +50,43 @@ function DateField({ label, data, day, change }: { label: string; data: Schedule
   return <label className="field">{label}<DatePicker config={data.semesterConfig} {...{ day, label, change }} /></label>
 }
 
-export function Rooms({ data, date, now, choice, close }: {
-  data: Schedule; date: string; now: Clock; choice?: RoomChoice; close: () => void
+export function Rooms({ data, date, now, choice, focus, close }: {
+  data: Schedule; date: string; now: Clock; choice?: RoomChoice; focus?: Slot; close: () => void
 }) {
+  const [view, setView] = useState<RoomView>(focus && !choice ? 'floor' : 'list')
   const config = data.semesterConfig
   const canCheckNow = inTerm(now.date, config)
-  const [picked, setPicked] = useState(choice?.bell.pair ?? (canCheckNow ? 0 : 1))
-  const [day, setDay] = useState(choice && 'date' in choice.period ? choice.period.date : date)
-  const bell = picked ? data.bells[picked - 1] : thisMinute(now)
-  const period = picked ? choice?.period ?? { date: day } : { date: now.date }
+  const [when, setWhen] = useState(() => focus && lessonPeriod(data, date, focus))
+  // The availability widget opens the live list; the plan also respects a different dashboard date.
+  const startLive = canCheckNow && (view === 'list' || date === now.date)
+  const pair = when?.pair ?? (startLive ? 0 : 1)
+  const live = !pair && canCheckNow
+  const day = live ? now.date : when?.day ?? date
+  const bell = choice?.bell ?? (live ? thisMinute(now) : data.bells.find(b => b.pair === pair) ?? data.bells[0])
+  const picked = bell.pair
+  const period = choice?.period ?? { date: day }
   const valid = !('date' in period) || (validDate(period.date) && inTerm(period.date, config))
+  const switcher = !choice && <div className="mb-4">
+    <Segments label="Вид аудиторий" options={roomViews} value={view} onChange={setView} />
+  </div>
+  if (view !== 'list') return <Sheet title="Аудитории" close={close}>
+    {switcher}
+    <MapBoundary back={() => setView('list')}>
+      <Suspense fallback={<p role="status" className="note">Загружаем карту…</p>}>
+        <CampusMap {...{ data, now, view, bell }} day={valid ? day : date} focus={focus?.roomNumber}
+          change={setWhen} openFloor={() => setView('floor')} />
+      </Suspense>
+    </MapBoundary>
+  </Sheet>
   const rooms = valid ? freeRooms(data, period, bell) : {}
   const count = Object.values(rooms).flat().length
   return <Sheet title="Свободные аудитории" close={close}>
+    {switcher}
     {!choice && <>
-      {canCheckNow && <button className="pill" aria-pressed={!picked} onClick={() => setPicked(0)}>Сейчас, {now.time}</button>}
-      <DateField label="Дата" data={data} day={picked ? day : now.date} change={v => { setDay(v); if (!picked) setPicked(1) }} />
+      {canCheckNow && <button className="pill" aria-pressed={!picked} onClick={() => setWhen({ day: now.date, pair: 0 })}>Сейчас, {now.time}</button>}
+      <DateField label="Дата" data={data} day={day} change={v => setWhen({ day: v, pair: picked || 1 })} />
       <div className="window-bells">{data.bells.map(b => <button key={b.pair} aria-pressed={b.pair === picked}
-        onClick={() => setPicked(b.pair)}>{b.pair}-я пара<small>{timeLabel(b)}</small></button>)}</div>
+        onClick={() => setWhen({ day, pair: b.pair })}>{b.pair}-я пара<small>{timeLabel(b)}</small></button>)}</div>
     </>}
     {valid ? <>
       <h3>{periodLabel(period)}, {picked ? `${bell.pair}-я пара` : now.time}</h3>
@@ -64,7 +96,7 @@ export function Rooms({ data, date, now, choice, close }: {
       </section>)}
       {!count && <p>Все известные аудитории заняты.</p>}
     </> : <p className="note">Выберите дату в пределах семестра.</p>}
-    <p className="note">По расписанию всех курсов. Сторонние бронирования и занятия без указанной аудитории не учитываются.</p>
+    <p className="note">По расписанию всех курсов. Занятия без указанной аудитории не учитываются.</p>
   </Sheet>
 }
 

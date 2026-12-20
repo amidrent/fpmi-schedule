@@ -10,7 +10,7 @@ import { Widgets } from './Widgets'
 
 interface AgendaProps {
   data: Schedule; slots: Slot[]; date: string; week: Week; now: Clock
-  select: (date: string) => void; details: (slot: Slot) => void
+  select: (date: string) => void; details: (slot: Slot, day?: string) => void
 }
 
 function useDays(data: Schedule, slots: Slot[], date: string) {
@@ -193,7 +193,7 @@ export function WeekSheet({ data, slots, date, select, now, week, details, close
           <DayHeading date={day} current={now.date} lessons={lessons} /><ChevronDown size={18} />
         </button>
         {expanded === day && <>
-          <Lessons lessons={lessons} details={details} time={day === now.date ? now.time : undefined} />
+          <Lessons lessons={lessons} details={slot => details(slot, day)} time={day === now.date ? now.time : undefined} />
           <button className="primary" onClick={() => jump(day)}>Открыть {dayLabel(day)}</button>
         </>}
       </section>)}

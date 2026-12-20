@@ -131,6 +131,12 @@ Default theme is **Graphite** (`palette: "graphite"`, `mode: "system"` obeying O
     3. **Тема оформления (`padding: 24px 20px`):** `19px` bold header `Тема оформления` (`margin-bottom: 18px`) + `48px` tall recessed segmented track **`Системная | Светлая | Тёмная`** + `22px` gap + `14.5px` label `Палитра` + comfortable 2×2 or airy horizontal pills (`44px` height, `15px` text) for **`Графит | Оникс | Камень | Сумерки`** with miniature swatch dots.
     4. **Инструменты и данные:** generous **`70–74px` tall rows** (`padding: 14px 0`) with **`46×46px`** `14px`-radius `surface-elevated` icon wells, `16.5px` crisp labels, `1px` inner hairlines, right muted value + `>` for `Фильтры предметов`, `Экспорт календаря (.ics)`, `История изменений`, `Режим времени`, and `О приложении`.
 
+## Optional room views
+
+- `Аудитории` opens `Список` by default. `Общие окна` keeps the compact list only. `План этажа` and `Кампус` load on demand, using the same tokens and offline app shell. A single-room ГК lesson links directly to its room via `Показать на плане`.
+- The approximate 77.9 × 15.9 m ФПМИ wing plan places even numbers on the square side and odd numbers on the courtyard side. **There are no elevators in this ГК wing.** Unnumbered space is hatched; 431 is the dean’s office, not a classroom. Availability and later lessons use all courses for the selected Minsk date, week and bell or current minute.
+- `Кампус` uses local metre-scale vectors ([© OpenStreetMap contributors, ODbL](https://www.openstreetmap.org/copyright)), a 50 m scale, an accented wing and a directory of addresses and timetable room counts. `ФПМИ (ГК)` returns to the floor plan.
+
 ## Shapes & Motion
 
 - All outer containers use plush squircle radii (`30–32px`); inner controls use `9999px` capsules or `14px` rounded-square icon wells.

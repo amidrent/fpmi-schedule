@@ -29,7 +29,7 @@ function Compass({ count }: { count: number }) {
 
 export function Widgets({ data, slots, lessons, date, week, now, open, details }: {
   data: Schedule; slots: Slot[]; lessons: Slot[]; date: string; week: Week; now: Clock
-  open: (panel: Panel) => void; details: (slot: Slot) => void
+  open: (panel: Panel) => void; details: (slot: Slot, day: string) => void
 }) {
   const live = useMemo(() => liveMetric(slots, data.semesterConfig, now, week), [slots, data, now, week])
   const { slot } = live
@@ -40,7 +40,8 @@ export function Widgets({ data, slots, lessons, date, week, now, open, details }
   const count = rooms && Object.values(rooms).flat().length
   const preview = rooms && Object.entries(rooms).sort((a, b) => b[1].length - a[1].length)[0]
   return <section className="carousel" aria-label="Сводка">
-    <button className={`widget surface primary-widget ${live.kind}`} onClick={() => slot ? details(slot) : open('week')}>
+    <button className={`widget surface primary-widget ${live.kind}`}
+      onClick={() => slot ? details(slot, 'date' in live && live.date ? live.date : now.date) : open('week')}>
       <span className="widget-top">
         <span className="sr-only">{live.description}</span>
         <Ring value={live.value} progress={live.progress} />

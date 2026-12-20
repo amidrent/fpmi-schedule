@@ -1,5 +1,5 @@
 import type { Bell, Schedule, Semester, Slot, Week } from './model'
-import { effective, knownTime, matchesPhase, minutes, occurs, parity, weekday } from './time'
+import { addDays, effective, knownTime, matchesPhase, minutes, monday, occurs, parity, weekday } from './time'
 
 export type Target = `g:${string}` | `t:${string}`
 export type Period = { week: Week; weekday: number } | { date: string }
@@ -38,6 +38,21 @@ export function inPeriod(slot: Slot, period: Period, config: Semester) {
   if (slot.explicitDates.length) return slot.explicitDates.some(date => weekday(date) === period.weekday
     && occurs(slot, date, config) && (period.week === 'all' || parity(date, config) === period.week))
   return slot.weekday === period.weekday
+}
+// Search results have no occurrence date. Prefer the displayed week, then the next or last actual occurrence.
+export function lessonPeriod(data: Schedule, date: string, slot: Slot) {
+  const config = data.semesterConfig
+  const matches = (day: string) => inPeriod(slot, { date: day }, config)
+  function occurrence() {
+    if (matches(date)) return date
+    const start = monday(date)
+    for (let day = start; day <= config.semesterEnd; day = addDays(day, 1)) if (matches(day)) return day
+    for (let day = addDays(start, -1); day >= config.semesterStart; day = addDays(day, -1)) if (matches(day)) return day
+    return date
+  }
+  const bell = data.bells.find(b => b.start === effective(slot).start)
+    ?? data.bells.find(b => b.start === slot.start && overlaps(slot, b)) ?? data.bells.find(b => overlaps(slot, b))
+  return { day: occurrence(), pair: bell?.pair ?? 1 }
 }
 export function freeWindows(data: Schedule, selected: Target[], period: Period) {
   if (new Set(selected).size < 2) return []
