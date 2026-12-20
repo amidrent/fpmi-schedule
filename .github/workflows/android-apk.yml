@@ -5,8 +5,9 @@ on:
   push:
     branches: [main]
     paths:
-      - 'src-tauri/**'
-      - 'web/**'
+      - 'android-twa/**'
+      - 'web/package.json'
+      - 'web/public/icon-512.png'
       - '.github/workflows/android-apk.yml'
 
 permissions:
@@ -15,79 +16,43 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-24.04
-    env:
-      SIGN_RELEASE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - name: Require release signing credentials
+        env:
+          CONFIGURED: >-
+            ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' &&
+                secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
+        run: |
+          if [[ "$CONFIGURED" != true ]]; then
+            echo '::error::All four Android release signing secrets are required.'
+            exit 1
+          fi
+
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: |
-            web/package-lock.json
-            src-tauri/package-lock.json
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - name: Prepare stable Rust and the runner's Android SDK
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.1'
+      - name: Check the runner's Android SDK
         run: |
-          rustup toolchain install stable --profile minimal --target aarch64-linux-android --no-self-update
-          rustup default stable
-          test -x "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
-          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar" || test -f "$ANDROID_HOME/platforms/android-37/android.jar"
-          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
-          echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
-          echo "$ANDROID_HOME/build-tools/37.0.0" >> "$GITHUB_PATH"
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          for tool in aapt2 zipalign apksigner; do test -x "$tools/$tool"; done
+          echo "$tools" >> "$GITHUB_PATH"
 
-      - name: Test and bundle the offline WebView
-        working-directory: web
-        run: |
-          npm ci
-          npm run typecheck
-          npm test
-          VITE_BUILD_TARGET=tauri VITE_DATA_BASE_URL=https://amidrent.github.io/fpmi-schedule/ npm run build
-          test ! -e dist/sw.js
-          test ! -e dist/registerSW.js
-          for file in version schedule diff; do test -s "dist/data/$file.json"; done
+      - name: Build unsigned TWA
+        working-directory: android-twa
+        run: gradle --no-daemon :app:assembleRelease :app:lintRelease
 
-      - name: Initialize Android and generate launcher icons
-        working-directory: src-tauri
-        run: |
-          npm ci
-          npx tauri android init --ci --skip-targets-install
-          python3 - <<'PY'
-          import xml.etree.ElementTree as ET
-
-          path = 'gen/android/app/src/main/AndroidManifest.xml'
-          android = 'http://schemas.android.com/apk/res/android'
-          ET.register_namespace('android', android)
-          mode = f'{{{android}}}windowSoftInputMode'
-          tree = ET.parse(path)
-          activity, = tree.findall('application/activity')
-          activity.set(mode, 'adjustResize')
-          tree.write(path, encoding='utf-8', xml_declaration=True)
-          assert ET.parse(path).find('application/activity').get(mode) == 'adjustResize'
-          PY
-          npx tauri icon ../web/public/icon-512.png --output "$RUNNER_TEMP/icons" --ios-color '#161618'
-          res=gen/android/app/src/main/res
-          cp -R "$RUNNER_TEMP/icons/android/." "$res/"
-          cp icons/ic_launcher.xml "$res/mipmap-anydpi-v26/ic_launcher.xml"
-
-      - name: Build ARM64 APK (debug-signed unless all signing secrets are set)
-        working-directory: src-tauri
-        run: |
-          flags=(--ci --apk --target aarch64)
-          if [[ "$SIGN_RELEASE" != true ]]; then flags+=(--debug); fi
-          npx tauri android build "${flags[@]}"
-          apks=(gen/android/app/build/outputs/apk/universal/*/*.apk)
-          test "${#apks[@]}" -eq 1
-          cp "${apks[0]}" "$RUNNER_TEMP/fpmi-schedule.apk"
-
-      - name: Align and sign the release outside Gradle
-        if: env.SIGN_RELEASE == 'true'
+      - name: Align and sign outside Gradle
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -95,19 +60,35 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           umask 077
+          cp android-twa/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/unsigned.apk"
+          zipalign -P 16 -f 4 "$RUNNER_TEMP/unsigned.apk" "$RUNNER_TEMP/aligned.apk"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
-          zipalign -P 16 -f 4 "$RUNNER_TEMP/fpmi-schedule.apk" "$RUNNER_TEMP/aligned.apk"
           apksigner sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
             --out "$RUNNER_TEMP/fpmi-schedule.apk" "$RUNNER_TEMP/aligned.apk"
       - name: Remove the temporary keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
-      - name: Verify the installable APK
+
+      - name: Verify release identity, alignment and size
         run: |
-          apksigner verify --verbose "$RUNNER_TEMP/fpmi-schedule.apk"
-          unzip -t "$RUNNER_TEMP/fpmi-schedule.apk" 'lib/arm64-v8a/*.so'
-      - uses: actions/upload-artifact@v4
+          apk="$RUNNER_TEMP/fpmi-schedule.apk"
+          expected='07:19:2C:47:A6:3F:7D:02:AB:C4:39:62:D3:37:B2:3D:2B:0B:7A:49:93:BD:A6:42:05:85:3A:AE:E5:D7:19:E7'
+          report=$(apksigner verify --verbose --print-certs "$apk")
+          digest=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest: / {print $NF}' <<< "$report")
+          if [[ "${digest^^}" != "${expected//:/}" ]]; then
+            echo '::error::APK signer does not match the Digital Asset Links certificate.'
+            exit 1
+          fi
+          zipalign -c -P 16 4 "$apk"
+          badging=$(aapt2 dump badging "$apk")
+          [[ "$badging" == "package: name='io.github.amidrent.fpmi' "* ]]
+          grep -F "launchable-activity: name='com.google.androidbrowserhelper.trusted.LauncherActivity'" <<< "$badging"
+          size=$(stat -c %s "$apk")
+          echo "Signed APK: $size bytes"
+          (( size < 10 * 1024 * 1024 ))
+
+      - uses: actions/upload-artifact@v7
         with:
           name: fpmi-schedule-android-apk
           path: ${{ runner.temp }}/fpmi-schedule.apk

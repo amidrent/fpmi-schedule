@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="app_name">Расписание ФПМИ</string>
+    <string name="asset_statements" translatable="false">[{
+        \"relation\": [\"delegate_permission/common.handle_all_urls\"],
+        \"target\": {\"namespace\": \"web\", \"site\": \"https://amidrent.github.io\"}
+    }]</string>
+
+    <item type="mipmap" name="ic_launcher_round">@mipmap/ic_launcher</item>
+    <color name="graphite">#161618</color>
+    <style name="Theme.FpmiTwa" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/graphite</item>
+        <item name="android:statusBarColor">@color/graphite</item>
+        <item name="android:navigationBarColor">@color/graphite</item>
+        <item name="android:navigationBarDividerColor" tools:targetApi="28">@color/graphite</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/graphite</item>
+    </style>
+</resources>

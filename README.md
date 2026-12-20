@@ -2,7 +2,7 @@
 
 Удобное мобильное расписание для студентов и преподавателей ФПМИ без лишнего сервера. Берёт данные из [открытой папки ФПМИ на Google Диске](https://drive.google.com/drive/folders/1VBpxem-8KE3CBgEG5l0AI9PGAuojAl_P) и работает офлайн. Это независимый проект, не официальный сервис БГУ.
 
-- **Скачать Android APK (v0.0.2):** [fpmi-schedule.apk](https://github.com/amidrent/fpmi-schedule/releases/latest/download/fpmi-schedule.apk) — прямой файл для ARM64, без архивов.
+- **Скачать APK для Android:** [fpmi-schedule.apk](https://github.com/amidrent/fpmi-schedule/releases/latest/download/fpmi-schedule.apk) — прямой файл из последнего опубликованного релиза.
 - **Открыть веб-версию (iOS и Android):** [amidrent.github.io/fpmi-schedule](https://amidrent.github.io/fpmi-schedule/) — добавь на экран «Домой», обновляется сама.
 - **Все релизы:** [GitHub Releases](https://github.com/amidrent/fpmi-schedule/releases)
 
@@ -18,11 +18,11 @@
 
 ## Android APK и обновления
 
-APK собран на Tauri v2. Текущее расписание вшито внутрь, поэтому приложение запускается офлайн даже в первый раз. Когда появляется интернет, оно подтягивает свежие данные с GitHub Pages и проверяет их по SHA-256.
+[Android APK в Actions](https://github.com/amidrent/fpmi-schedule/actions/workflows/android-apk.yml) собирает лёгкую оболочку TWA (около 1 МБ) и подписывает её постоянным релизным ключом. Браузер сверяет подпись с [assetlinks.json](https://amidrent.github.io/.well-known/assetlinks.json) и открывает расписание без адресной строки. Если браузер не поддерживает TWA, откроется вкладка.
 
-- Сейчас сборка идёт с отладочной подписью — её можно сразу ставить и пробовать.
-- Чтобы новые версии ставились поверх без переустановки, позже зададим постоянный ключ в секретах репозитория: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
-- Автоматическая сборка лежит в **Actions** ([Android APK](https://github.com/amidrent/fpmi-schedule/actions/workflows/android-apk.yml)), а готовые релизы публикуются в разделе [Releases](https://github.com/amidrent/fpmi-schedule/releases) вручную.
+Для первого запуска нужен интернет. Когда приложение сохранит данные, расписание можно смотреть офлайн. Интерфейс и расписание обновляются с GitHub Pages прямо в приложении, скачивать APK заново для этого не нужно.
+
+**Переход с v0.0.1 или v0.0.2 на TWA:** у этих сборок другая подпись. Старое приложение придётся один раз удалить и заново выбрать профиль после установки. Новые APK появляются в [Releases](https://github.com/amidrent/fpmi-schedule/releases) только после ручной публикации.
 
 ## Локальный запуск
 

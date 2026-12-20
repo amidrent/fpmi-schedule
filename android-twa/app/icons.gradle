@@ -1,0 +1,50 @@
+import java.awt.Image
+import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
+
+// Use the PWA artwork directly so icon changes need no manual regeneration.
+abstract class GenerateLauncherIcons extends DefaultTask {
+    @InputFile @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getSourceIcon()
+
+    @OutputDirectory
+    abstract DirectoryProperty getResDir()
+
+    @TaskAction
+    void generate() {
+        def icon = ImageIO.read(sourceIcon.get().asFile)
+        def mark = new BufferedImage(icon.width, icon.height, BufferedImage.TYPE_INT_ARGB)
+        int background = icon.getRGB(icon.width.intdiv(2), 0)
+        for (int y = 0; y < icon.height; y++) {
+            for (int x = 0; x < icon.width; x++) {
+                int pixel = icon.getRGB(x, y)
+                if ((pixel >>> 24) == 255 && pixel != background) mark.setRGB(x, y, pixel)
+            }
+        }
+
+        for (entry in [mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4]) {
+            def dir = resDir.dir("mipmap-${entry.key}").get().asFile
+            dir.mkdirs()
+            def px = { dp -> (dp * entry.value) as int }
+            render(icon, new File(dir, 'ic_launcher.png'), px(48), 0)
+            // 16 dp inset on a 108 dp layer keeps the calendar inside the 66 dp safe circle.
+            render(mark, new File(dir, 'ic_launcher_foreground.png'), px(108), px(16))
+        }
+    }
+
+    private static void render(BufferedImage image, File file, int size, int inset) {
+        def layer = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
+        int width = size - 2 * inset
+        def graphics = layer.createGraphics()
+        graphics.drawImage(image.getScaledInstance(width, width, Image.SCALE_AREA_AVERAGING), inset, inset, null)
+        graphics.dispose()
+        ImageIO.write(layer, 'png', file)
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    def icons = tasks.register("generate${variant.name.capitalize()}LauncherIcons", GenerateLauncherIcons) {
+        sourceIcon.set(rootProject.file('../web/public/icon-512.png'))
+    }
+    variant.sources.res.addGeneratedSourceDirectory(icons) { it.resDir }
+}
