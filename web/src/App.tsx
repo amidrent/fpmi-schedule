@@ -18,8 +18,10 @@ import type { Target } from './lib/windows'
 import { syncDate } from './ui'
 import { useAppUpdate, useSchedule } from './useSchedule'
 
-function shareUrl(filters: Filters, date: string) {
-  const url = new URL(location.pathname, location.origin)
+const tauri = import.meta.env.VITE_BUILD_TARGET === 'tauri'
+
+function shareUrl(filters: Filters, date: string, base = location.pathname) {
+  const url = new URL(base, location.origin)
   url.search = encode(filters)
   url.searchParams.set('day', date)
   return url
@@ -46,13 +48,13 @@ export function App({ telegram = false }: { telegram?: boolean }) {
   return <main className="startup" role="status">
     <img src={`${import.meta.env.BASE_URL}mark.svg`} width={56} height={56} alt="" />
     <h1>Расписание ФПМИ</h1>
-    {sync.failed ? <><p>Не удалось проверить расписание. Для первой загрузки нужен интернет.</p>
+    {sync.failed ? <><p>Не удалось проверить расписание.{!tauri && ' Для первой загрузки нужен интернет.'}</p>
       <button className="primary" onClick={() => location.reload()}>Попробовать снова</button></> : <p>Загружаем расписание…</p>}
   </main>
 }
 
 function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram }: {
-  snapshot: Snapshot; stale: boolean; updated: boolean; appUpdated: boolean; acknowledge: () => void; telegram: boolean
+  snapshot: Snapshot; stale: boolean; updated: boolean; appUpdated: ReturnType<typeof useAppUpdate>; acknowledge: () => void; telegram: boolean
 }) {
   const data = snapshot.schedule, config = data.semesterConfig
   const [appearance, setAppearance] = useState(readAppearance)
@@ -79,7 +81,7 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
   const [lesson, setLesson] = useState<{ slot: Slot; day: string; plan?: boolean }>()
   const [participants, setParticipants] = useState<Target[]>()
   const [toSave, setToSave] = useState<Filters>()
-  const [offlineReady, setOfflineReady] = useState(false)
+  const [offlineReady, setOfflineReady] = useState(tauri)
   const slots = useMemo(() => data.slots.filter(s => matches(s, filters)), [data, filters])
   const stats = useMemo(() => filterStats(filters, subjectsFor(data, filters)), [data, filters])
   const hasDialog = !!(settings || panel || lesson)
@@ -92,7 +94,7 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
     return () => media.removeEventListener('change', update)
   }, [appearance])
   useEffect(() => {
-    if (navigator.serviceWorker) void navigator.serviceWorker.ready.then(() => setOfflineReady(true))
+    if (!tauri && navigator.serviceWorker) void navigator.serviceWorker.ready.then(() => setOfflineReady(true))
   }, [])
   useEffect(() => backHandler(hasDialog ? () => {
     // Includes a nested participant picker or room list opened from common windows.
@@ -152,7 +154,10 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
   const today = lesson && !panel && lesson.day === now.date ? onDay(slots, lesson.day, config) : []
   return <div className="shell" data-density={density}>
     {stale && <p className="notice" role="status"><WifiOff size={17} />Сохранённая версия от {syncDate(data.generatedAt)}</p>}
-    {appUpdated && <button className="notice" onClick={() => location.reload()}><RefreshCw size={17} />Доступно обновление. Обновить</button>}
+    {appUpdated === true && <button className="notice" onClick={() => location.reload()}><RefreshCw size={17} />Доступно обновление. Обновить</button>}
+    {typeof appUpdated === 'object' && <a className="notice" href={appUpdated.apkUrl} target="_blank" rel="noreferrer">
+      Доступна новая версия {appUpdated.version}. Скачать
+    </a>}
     {updated && <button className="notice" onClick={() => open('diff')}>Расписание обновилось. Изменения ({snapshot.version.diffCount})</button>}
     <Today {...agenda} profile={profileLabel(filters)} count={stats.count} offlineReady={offlineReady}
       settings={() => setSettings(true)} open={open} />
@@ -168,7 +173,7 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
     {panel === 'calendar' && <ExportSheet {...{ data, slots, filters, close }} />}
     {panel === 'diff' && <DiffSheet {...{ snapshot, filters, close }} />}
     {panel === 'time' && <TimeSheet time={time} change={changeTime} close={close} />}
-    {panel === 'about' && <AboutSheet data={data} url={shareUrl(filters, date).href} close={close} />}
+    {panel === 'about' && <AboutSheet data={data} url={shareUrl(filters, date, tauri ? import.meta.env.VITE_DATA_BASE_URL : undefined).href} close={close} />}
     {panel === 'rooms' && <Rooms {...{ data, date, now, close }} />}
     {panel === 'windows' && <Windows {...{ data, date, now, close }} selected={participants ?? []} setSelected={setParticipants} />}
     {lesson && <LessonSheet data={data} slot={lesson.slot} choose={choose} close={() => setLesson(undefined)}

@@ -45,11 +45,26 @@ export async function contentHash({ semesterConfig, books, slots }: Schedule) {
   return [...new Uint8Array(digest)].map(n => n.toString(16).padStart(2, '0')).join('')
 }
 
-async function get<T>(path: string): Promise<T> {
-  const response = await fetch(`${import.meta.env.BASE_URL}data/${path}`, { cache: 'no-store' })
-  if (!response.ok) throw new Error(`Schedule HTTP ${response.status}`)
-  return response.json()
+export function remoteDataUrl() {
+  const base = import.meta.env.VITE_DATA_BASE_URL
+  return base ? `${base.replace(/\/+$/, '')}/data/` : undefined
 }
+
+async function download(base: string, current?: Snapshot, signal?: AbortSignal): Promise<Snapshot> {
+  async function get<T>(path: string): Promise<T> {
+    const response = await fetch(base + path, { cache: 'no-store', signal })
+    if (!response.ok) throw new Error(`Schedule HTTP ${response.status}`)
+    return response.json()
+  }
+  const version = await get<Version>(`version.json?t=${Date.now()}`)
+  if (current && current.version.contentHash === version.contentHash) return current
+  const key = encodeURIComponent(version.contentHash)
+  const [schedule, diff] = await Promise.all([
+    get<Schedule>(`schedule.json?v=${key}`), get<Diff>(`diff.json?v=${key}`),
+  ])
+  return { version, schedule, diff }
+}
+
 export async function verifySnapshot(snapshot: Snapshot) {
   const { version, schedule, diff } = snapshot
   if (version.schemaVersion !== 1 || schedule.schemaVersion !== 1 || !/^[a-f0-9]{64}$/.test(version.contentHash)
@@ -60,14 +75,24 @@ export async function verifySnapshot(snapshot: Snapshot) {
     || await contentHash(schedule) !== version.contentHash) throw new Error('Inconsistent schedule snapshot')
   return snapshot
 }
-export async function checkUpdate(current?: Snapshot) {
-  const version = await get<Version>(`version.json?t=${Date.now()}`)
-  if (current?.version.contentHash === version.contentHash) return current
-  const key = encodeURIComponent(version.contentHash)
-  const [schedule, diff] = await Promise.all([
-    get<Schedule>(`schedule.json?v=${key}`), get<Diff>(`diff.json?v=${key}`),
-  ])
-  const snapshot = await verifySnapshot({ version, schedule, diff })
+export async function checkUpdate(current?: Snapshot): Promise<Snapshot> {
+  const remote = remoteDataUrl()
+  const bundled = `${import.meta.env.BASE_URL}data/`
+  let publication: Snapshot
+  if (remote && (current || navigator.onLine !== false)) {
+    try {
+      publication = await download(remote, current, AbortSignal.timeout(5_000))
+    } catch (error) {
+      // Never downgrade a confirmed snapshot or mix files from two publications.
+      if (current) throw error
+      publication = await download(bundled)
+    }
+  } else {
+    publication = await download(bundled, current)
+  }
+  if (publication === current) return current
+  // Integrity failures are not network failures: reject them on either path.
+  const snapshot = await verifySnapshot(publication)
   // Private webviews may deny storage. Still render the verified in-memory copy.
   await commit(snapshot).catch(() => undefined)
   return snapshot

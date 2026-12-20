@@ -1,0 +1,102 @@
+name: Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src-tauri/**'
+      - 'web/**'
+      - '.github/workflows/android-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    env:
+      SIGN_RELEASE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            src-tauri/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare stable Rust and the runner's Android SDK
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-linux-android --no-self-update
+          rustup default stable
+          test -x "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar" || test -f "$ANDROID_HOME/platforms/android-37/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/build-tools/37.0.0" >> "$GITHUB_PATH"
+
+      - name: Test and bundle the offline WebView
+        working-directory: web
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          VITE_BUILD_TARGET=tauri VITE_DATA_BASE_URL=https://amidrent.github.io/fpmi-schedule/ npm run build
+          test ! -e dist/sw.js
+          test ! -e dist/registerSW.js
+          for file in version schedule diff; do test -s "dist/data/$file.json"; done
+
+      - name: Initialize Android and generate launcher icons
+        working-directory: src-tauri
+        run: |
+          npm ci
+          npx tauri android init --ci --skip-targets-install
+          npx tauri icon ../web/public/icon-512.png --output "$RUNNER_TEMP/icons" --ios-color '#161618'
+          res=gen/android/app/src/main/res
+          cp -R "$RUNNER_TEMP/icons/android/." "$res/"
+          cp icons/ic_launcher.xml "$res/mipmap-anydpi-v26/ic_launcher.xml"
+
+      - name: Build ARM64 APK (debug-signed unless all signing secrets are set)
+        working-directory: src-tauri
+        run: |
+          flags=(--ci --apk --target aarch64)
+          if [[ "$SIGN_RELEASE" != true ]]; then flags+=(--debug); fi
+          npx tauri android build "${flags[@]}"
+          apks=(gen/android/app/build/outputs/apk/universal/*/*.apk)
+          test "${#apks[@]}" -eq 1
+          cp "${apks[0]}" "$RUNNER_TEMP/fpmi-schedule.apk"
+
+      - name: Align and sign the release outside Gradle
+        if: env.SIGN_RELEASE == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          zipalign -P 16 -f 4 "$RUNNER_TEMP/fpmi-schedule.apk" "$RUNNER_TEMP/aligned.apk"
+          apksigner sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "$RUNNER_TEMP/fpmi-schedule.apk" "$RUNNER_TEMP/aligned.apk"
+      - name: Remove the temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+      - name: Verify the installable APK
+        run: |
+          apksigner verify --verbose "$RUNNER_TEMP/fpmi-schedule.apk"
+          unzip -t "$RUNNER_TEMP/fpmi-schedule.apk" 'lib/arm64-v8a/*.so'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fpmi-schedule-android-apk
+          path: ${{ runner.temp }}/fpmi-schedule.apk
+          if-no-files-found: error
+          retention-days: 14

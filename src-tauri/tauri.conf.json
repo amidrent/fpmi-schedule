@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Расписание ФПМИ",
+  "identifier": "io.github.amidrent.fpmi",
+  "version": "1.0.0",
+  "build": {
+    "frontendDist": "../web/dist"
+  },
+  "app": {
+    "windows": [
+      { "label": "main", "title": "Расписание ФПМИ", "useHttpsScheme": true }
+    ],
+    "security": {
+      "capabilities": ["default"],
+      "csp": "default-src 'self'; connect-src 'self' https://amidrent.github.io; img-src 'self' data: asset: http://asset.localhost; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "icon": ["../web/public/icon-512.png"]
+  }
+}
