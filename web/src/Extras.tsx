@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowRight, ExternalLink, RotateCcw, Share2 } from 'lucide-react'
+import { ArrowRight, ExternalLink, RefreshCw, RotateCcw, Share2 } from 'lucide-react'
 import { matches, type Filters } from './lib/filters'
 import { calendar, downloadCalendar } from './lib/ics'
 import type { Diff, MutableField, Schedule, Slot, Snapshot } from './lib/model'
@@ -7,9 +7,18 @@ import { dayLabel, days, effective, timeLabel } from './lib/time'
 import { groupSummary, numberLabel } from './lib/agenda'
 import { cleanName, profileLabel, subjectChoices } from './lib/profiles'
 import { Row, Segments, Sheet } from './ui'
+import type { useAppUpdate } from './useSchedule'
 
-export function AboutSheet({ data, url, close, replay }: { data: Schedule; url: string; close: () => void; replay: () => void }) {
+export function AboutSheet({ data, url, close, replay, update }: {
+  data: Schedule; url: string; close: () => void; replay: () => void; update: ReturnType<typeof useAppUpdate>
+}) {
   const [status, setStatus] = useState('')
+  const version = `Версия ${update.version}`
+  const message = {
+    idle: '', checking: 'Проверяем…', 'up-to-date': 'Последняя версия',
+    available: update.apk ? `Версия ${update.apk.version}` : 'Готово, обновить',
+    offline: 'Нет интернета', error: 'Не удалось проверить',
+  }[update.status]
   async function share() {
     try {
       if (navigator.share) return await navigator.share({ title: 'Расписание ФПМИ БГУ', url })
@@ -24,6 +33,15 @@ export function AboutSheet({ data, url, close, replay }: { data: Schedule; url: 
     <p className="note">Независимый клиент расписания факультета. Время Минска, UTC+3. Профили и расписание хранятся на этом устройстве.</p>
     <p>{numberLabel(data.slots.length, 'занятие', 'занятия', 'занятий')} за {data.semesterConfig.year} учебный год</p>
     <p className="note">Обновлено {new Date(data.generatedAt).toLocaleString('ru-RU', { timeZone: 'Europe/Minsk', dateStyle: 'long', timeStyle: 'short' })}</p>
+    <span role="status" className="sr-only">{message || version}</span>
+    {update.apk ? <a className="row" href={update.apk.apkUrl} target="_blank" rel="noreferrer">
+      <span className="icon-well"><RefreshCw size={20} /></span>
+      <span className="row-label">Скачать обновление<small>{message}</small></span>
+      <span className="row-value">Сейчас {update.version}</span><ExternalLink size={17} />
+    </a> : <Row icon={RefreshCw} value={version} trailing={null} click={update.ready ? update.applyUpdate : update.checkNow}>
+      {update.ready ? 'Обновить сейчас' : 'Проверить обновления'}
+      <small>{message}</small>
+    </Row>}
     <a className="row" href={data.semesterConfig.folderUrl} target="_blank" rel="noreferrer">Открыть источник <ExternalLink size={18} /></a>
     <Row icon={RotateCcw} click={replay}>Пройти обучение заново</Row>
     <Row icon={Share2} click={share}>Поделиться расписанием</Row>

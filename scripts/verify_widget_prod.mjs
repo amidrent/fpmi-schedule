@@ -1048,6 +1048,13 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     await close(); await click('История изменений'); await click('Весь факультет'); await audit('changes')
     assert.equal(await dialog.locator('a').count(), schedule.books.length + 1)
     await close(); await click(/^О приложении/); await audit('about')
+    const appVersion = JSON.parse(await readFile(resolve(web, 'package.json'), 'utf8')).version
+    const checkUpdates = button(/^Проверить обновления/)
+    assert.equal(await checkUpdates.locator('.row-value').innerText(), `Версия ${appVersion}`)
+    await checkUpdates.click()
+    await checkUpdates.getByText('Последняя версия', { exact: true }).waitFor()
+    await audit('about-checked')
+    console.log(`About: version ${appVersion}, manual service worker check: PASS`)
     await page.keyboard.press('Escape'); await page.getByRole('dialog', { name: 'О приложении' }).waitFor({ state: 'hidden' })
     await click(/^Режим времени/); await audit('clock'); await click('Демо: перемена'); await click('Назад')
     assert.equal(await page.locator('.primary-widget.break .dial').innerText(), '10м'); await audit('break')

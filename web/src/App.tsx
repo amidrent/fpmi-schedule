@@ -39,10 +39,12 @@ type Layer = { slot: Slot; day: string; hint?: string } | { filters: Filters; da
 
 export function App({ telegram = false }: { telegram?: boolean }) {
   const sync = useSchedule()
-  const appUpdated = useAppUpdate()
+  // Listen for a new controller even while the initial schedule is loading.
+  const [hasDialog, setHasDialog] = useState(false)
+  const appUpdate = useAppUpdate(hasDialog)
   useLayoutEffect(trackViewport, [])
   if (sync.snapshot) return <Timetable snapshot={sync.snapshot} stale={sync.failed} updated={sync.updated}
-    appUpdated={appUpdated} acknowledge={sync.acknowledge} telegram={telegram} />
+    appUpdate={appUpdate} onDialogChange={setHasDialog} acknowledge={sync.acknowledge} telegram={telegram} />
   return <main className="startup" role="status">
     <img src={`${import.meta.env.BASE_URL}mark.svg`} width={56} height={56} alt="" />
     <h1>Расписание ФПМИ</h1>
@@ -51,8 +53,9 @@ export function App({ telegram = false }: { telegram?: boolean }) {
   </main>
 }
 
-function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram }: {
-  snapshot: Snapshot; stale: boolean; updated: boolean; appUpdated: ReturnType<typeof useAppUpdate>; acknowledge: () => void; telegram: boolean
+function Timetable({ snapshot, stale, updated, appUpdate, onDialogChange, acknowledge, telegram }: {
+  snapshot: Snapshot; stale: boolean; updated: boolean; acknowledge: () => void; telegram: boolean
+  appUpdate: ReturnType<typeof useAppUpdate>; onDialogChange: (open: boolean) => void
 }) {
   const data = snapshot.schedule, config = data.semesterConfig
   const [appearance, setAppearance] = useState(readAppearance)
@@ -83,6 +86,7 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
   const slots = useMemo(() => data.slots.filter(s => matches(s, filters)), [data, filters])
   const stats = useMemo(() => filterStats(filters, subjectsFor(data, filters)), [data, filters])
   const hasDialog = !!(settings || panel || layers.length)
+  useLayoutEffect(() => onDialogChange(hasDialog), [hasDialog, onDialogChange])
 
   useLayoutEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)')
@@ -159,9 +163,9 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
   const agenda = { data, slots, date, select, week: filters.p, now, details }
   return <div className="shell" data-density={density}>
     {stale && <p className="notice" role="status"><WifiOff size={17} />Сохранённая версия от {syncDate(data.generatedAt)}</p>}
-    {appUpdated === true && <button className="notice" onClick={() => location.reload()}><RefreshCw size={17} />Доступно обновление. Обновить</button>}
-    {typeof appUpdated === 'object' && <a className="notice" href={appUpdated.apkUrl} target="_blank" rel="noreferrer">
-      Доступна новая версия {appUpdated.version}. Скачать
+    {appUpdate.deferred && <button className="notice" onClick={appUpdate.applyUpdate}><RefreshCw size={17} />Доступно обновление. Обновить</button>}
+    {appUpdate.apk && <a className="notice" href={appUpdate.apk.apkUrl} target="_blank" rel="noreferrer">
+      Доступна новая версия {appUpdate.apk.version}. Скачать
     </a>}
     {updated && <button className="notice" onClick={() => open('diff')}>Расписание обновилось. Изменения ({snapshot.version.diffCount})</button>}
     <Today {...agenda} profile={profileLabel(filters)} count={stats.count}
@@ -180,7 +184,7 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
     {panel === 'calendar' && <ExportSheet {...{ data, slots, filters, close }} />}
     {panel === 'diff' && <DiffSheet {...{ snapshot, filters, close }} />}
     {panel === 'time' && <TimeSheet time={time} change={changeTime} close={close} />}
-    {panel === 'about' && <AboutSheet data={data} url={shareUrl(filters, date, tauri ? import.meta.env.VITE_DATA_BASE_URL : undefined).href}
+    {panel === 'about' && <AboutSheet data={data} update={appUpdate} url={shareUrl(filters, date, tauri ? import.meta.env.VITE_DATA_BASE_URL : undefined).href}
       close={close} replay={() => { setSettings(false); setPanel('tour') }} />}
     {panel === 'tour' && <Onboarding close={() => { save('tourDone', true); close() }} />}
     {panel === 'rooms' && <Rooms {...{ data, date, now, preview, close }} />}
