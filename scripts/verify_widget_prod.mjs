@@ -35,7 +35,8 @@ async function inspect(page, label) {
     await document.fonts.ready
     await Promise.allSettled(document.getAnimations().map(a => a.finished))
     const scope = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body
-    const boxes = [document.documentElement, scope, ...scope.querySelectorAll('.sheet, .sheet-body, .shell, .agenda, .day-strip, .settings-controls, .row, .widget, .lesson, .segments')]
+    const boxes = [document.documentElement, scope, ...scope.querySelectorAll('.sheet, .sheet-body, .shell, .agenda, .day-strip, .settings-controls, .row, .widget, .lesson, .segments, .calendar, .month-grid, .preview, .room-grid')]
+    const nativeDate = document.querySelectorAll('input[type=date]').length
     const overflow = Math.max(...boxes.map(el => el.scrollWidth - el.clientWidth))
     const small = [...scope.querySelectorAll('button, a, summary, input, [role=button]')].filter(el => {
       const r = el.getBoundingClientRect()
@@ -46,8 +47,8 @@ async function inspect(page, label) {
     const onest = [scope, ...scope.querySelectorAll('button, input, h1, h2')].every(el => getComputedStyle(el).fontFamily.startsWith('Onest'))
     const forbidden = document.body.innerText.match(/[·→]/gu) ?? []
     const bodyNums = getComputedStyle(document.body).fontVariantNumeric
-    const badTabular = [...scope.querySelectorAll('h1, h2, .profile-bar, .metric-pill, .dial, .room, .day-strip button, .number-grid button')].filter(el =>
-      getComputedStyle(el).fontVariantNumeric.includes('tabular-nums')).map(el => el.className || el.tagName)
+    const badTabular = [...scope.querySelectorAll('h1, h2, .profile-bar, .metric-pill, .dial, .room, button, .calendar, .month-grid span')].filter(el =>
+      getComputedStyle(el).fontVariantNumeric !== 'proportional-nums').map(el => el.className || el.tagName)
     const badTimes = [...scope.querySelectorAll('.times')].filter(el =>
       !getComputedStyle(el).fontVariantNumeric.includes('tabular-nums')).length
     const mapPins = scope.querySelectorAll('.lucide-map-pin').length
@@ -55,14 +56,15 @@ async function inspect(page, label) {
     const badMapNums = [...scope.querySelectorAll('.campus-map, .campus-map *')].filter(el =>
       !el.closest('.times') && getComputedStyle(el).fontVariantNumeric !== 'proportional-nums').map(el => el.tagName)
     const forbiddenMap = document.body.innerHTML.match(/лифт|data-service="lift"/giu) ?? []
-    return { overflow, small, font, loaded, onest, forbidden, bodyNums, badTabular, badTimes, mapPins, mainBuildingLabels, badMapNums, forbiddenMap }
+    return { overflow, nativeDate, small, font, loaded, onest, forbidden, bodyNums, badTabular, badTimes, mapPins, mainBuildingLabels, badMapNums, forbiddenMap }
   })
+  assert.equal(result.nativeDate, 0, `${label}: native date input`)
   assert.equal(result.overflow, 0, `${label}: horizontal overflow ${result.overflow}px`)
   assert.deepEqual(result.small, [], `${label}: tap targets below 44px: ${JSON.stringify(result.small)}`)
   assert.ok(result.font >= 2 && result.loaded && result.onest, `${label}: Onest not loaded: ${JSON.stringify(result)}`)
   assert.deepEqual(result.forbidden, [], `${label}: unexpected middot or arrow in visible text`)
   assert.ok(!result.bodyNums.includes('tabular-nums'), `${label}: body should use proportional-nums, got ${result.bodyNums}`)
-  assert.deepEqual(result.badTabular, [], `${label}: unexpected tabular-nums on ${JSON.stringify(result.badTabular)}`)
+  assert.deepEqual(result.badTabular, [], `${label}: expected proportional-nums on ${JSON.stringify(result.badTabular)}`)
   assert.equal(result.badTimes, 0, `${label}: .times should keep tabular-nums`)
   assert.equal(result.mapPins, 0, `${label}: MapPin icon should not be used`)
   assert.deepEqual(result.badMapNums, [], `${label}: map labels must use proportional-nums`)
@@ -141,7 +143,7 @@ export async function confirmedHash(page) {
 }
 
 // Expand only the viewport, not the content or CSS, to include the whole scrollable sheet in review PNGs.
-async function mapShot(page, name) {
+async function fullSheetShot(page, name) {
   await inspect(page, name)
   if (!review) return
   const viewport = page.viewportSize()
@@ -209,6 +211,19 @@ async function openSearch(page) {
   return input
 }
 
+async function checkViewport(page, height, top, keyboard) {
+  const result = await page.evaluate(() => {
+    const css = getComputedStyle(document.documentElement)
+    const rect = selector => document.querySelector(selector).getBoundingClientRect()
+    const title = rect('.sheet-head h2'), field = rect('.search input'), body = rect('.sheet-body')
+    const sheet = rect('.sheet')
+    return { kb: css.getPropertyValue('--kb'), vvh: css.getPropertyValue('--vvh'),
+      top: sheet.top, bottom: sheet.bottom,
+      visible: title.top >= sheet.top && title.bottom <= field.top && field.bottom <= body.top && body.bottom <= sheet.bottom }
+  })
+  assert.deepEqual(result, { kb: `${keyboard}px`, vvh: `${height}px`, top: top + 12, bottom: top + height, visible: true })
+}
+
 async function checkKeyboard(page, input, schedule) {
   // Emulate a keyboard that shrinks only the visual viewport, not the WebView layout.
   await page.evaluate(() => {
@@ -219,16 +234,7 @@ async function checkKeyboard(page, input, schedule) {
   await input.fill(room ?? schedule.facets.rooms[0])
   await page.locator('.result').first().waitFor()
   await inspect(page, 'search-keyboard-sim')
-  const bounds = () => page.evaluate(() => {
-    const css = getComputedStyle(document.documentElement)
-    const rect = selector => document.querySelector(selector).getBoundingClientRect()
-    const title = rect('.sheet-head h2'), field = rect('.search input'), body = rect('.sheet-body')
-    return { kb: css.getPropertyValue('--kb'), vvh: css.getPropertyValue('--vvh'),
-      top: rect('.sheet').top, bottom: rect('.sheet').bottom,
-      visible: title.top >= 12 && title.bottom <= field.top && field.bottom <= body.top && body.bottom <= 464 }
-  })
-  const expected = { kb: '380px', vvh: '464px', top: 12, bottom: 464, visible: true }
-  assert.deepEqual(await bounds(), expected)
+  await checkViewport(page, 464, 0, 380)
   const body = page.locator('.sheet-body')
   const row = await page.locator('.result').first().boundingBox()
   const area = await body.boundingBox()
@@ -237,25 +243,221 @@ async function checkKeyboard(page, input, schedule) {
     style: 'dialog::backdrop { background: linear-gradient(var(--scrim) 464px, var(--ground) 464px); }' })
   await input.fill('математический анализ')
   assert.ok(await body.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop > 0 }), 'Results must scroll')
-  assert.deepEqual(await bounds(), expected, 'Title and input must stay above the scrolling results')
+  await checkViewport(page, 464, 0, 380)
+  await input.fill('521')
+  assert.equal(await body.evaluate(el => el.scrollTop), 0, 'A new query must show its first matches')
+  await page.evaluate(() => {
+    Object.defineProperty(visualViewport, 'offsetTop', { configurable: true, value: 36 })
+    visualViewport.dispatchEvent(new Event('scroll'))
+  })
+  await checkViewport(page, 464, 36, 344)
+  await page.evaluate(() => { delete visualViewport.offsetTop })
+  // Partial and full adjustResize, including an out-of-date larger visual viewport.
+  for (const height of [640, 464]) {
+    await page.setViewportSize({ width: 390, height })
+    await page.evaluate(() => window.dispatchEvent(new Event('resize')))
+    await checkViewport(page, 464, 0, height - 464)
+  }
+  await page.evaluate(() => {
+    Object.defineProperty(visualViewport, 'height', { configurable: true, value: 844 })
+    visualViewport.dispatchEvent(new Event('resize'))
+  })
+  await checkViewport(page, 464, 0, 0)
+  await page.setViewportSize({ width: 390, height: 844 })
   await page.evaluate(() => {
     delete visualViewport.height
     visualViewport.dispatchEvent(new Event('resize'))
   })
-  assert.equal((await bounds()).bottom, 844)
-  console.log('Search: 380px keyboard, 464px visible viewport, pinned input, scrolling results, resize back: PASS')
+  await checkViewport(page, 844, 0, 0)
+  console.log('Search: pinned input, scrolling and reset, offsetTop, adjustResize, double-inset guard, resize back: PASS')
+}
+
+async function homeState(page) {
+  return page.evaluate(() => ({
+    url: location.href, active: localStorage.getItem('fpmi:active'), home: localStorage.getItem('fpmi:homeKey'),
+    profile: document.querySelector('.profile-bar').textContent, cards: document.querySelector('.dashboard').innerHTML,
+  }))
+}
+
+async function reviewShot(page, name) {
+  await inspect(page, name)
+  if (review) await page.screenshot({ path: resolve(review, `${name}.png`), animations: 'disabled' })
+}
+
+async function auditPreview(create, go, schedule) {
+  const page = await create(390, 844, 2)
+  await page.addInitScript(() => {
+    window.Telegram = { WebApp: { BackButton: {
+      onClick(fn) { window.telegramBack = fn }, offClick() { delete window.telegramBack }, show() {}, hide() {},
+    } } }
+  })
+  const dialog = page.locator('dialog[open]').last()
+  const button = name => page.locator('body, dialog[open]').last().getByRole('button', { name, exact: typeof name === 'string' })
+  const click = name => button(name).click()
+  const telegramBack = () => page.evaluate(() => window.telegramBack())
+  const title = () => dialog.getAttribute('aria-label')
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('fpmi:profiles')))
+  await go(page, '?demo=class&palette=graphite&mode=dark')
+  await click('А'); await click('12А'); await click('Настройки'); await click(/^Сохранённые профили/)
+  await click('Сохранить профиль'); await click('При запуске: 1 курс, 12А'); await click('Закрыть'); await click('Назад')
+  const home = await homeState(page)
+  assert.ok(home.home && home.active && home.profile === '1 курс, 12А')
+  const unchanged = async () => assert.deepEqual(await homeState(page), home)
+  const query = await openSearch(page)
+  await query.fill('521'); await button('521').tap()
+  assert.equal(await title(), 'Ауд. 521')
+  assert.equal(await button('Сохранить').count(), 1)
+  assert.equal(await dialog.locator('.day-strip button').count(), 6)
+  await reviewShot(page, 'preview-room-dark'); await unchanged()
+  await dialog.locator('.lesson').first().click()
+  assert.equal(await dialog.locator('details').count(), 0)
+  const teacher = await dialog.locator('.row-label').first().innerText()
+  assert.ok(schedule.facets.teachers.includes(teacher))
+  await click(teacher); assert.equal(await title(), teacher)
+  assert.ok(await dialog.locator('.lesson').count() > 0)
+  await reviewShot(page, 'preview-teacher-dark'); await unchanged()
+  await click('Перейти к дате'); await telegramBack()
+  assert.equal(await title(), teacher)
+  assert.ok(await button('Перейти к дате').evaluate(el => document.activeElement === el))
+  await telegramBack(); assert.ok(await button('Показать на плане').isVisible())
+  const group = await dialog.locator('.lesson-groups button').first().getAttribute('aria-label')
+  await click(group); assert.equal(await title(), group); await unchanged()
+  await click('Назад'); await dialog.locator('.lesson-groups + .row').click()
+  assert.match(await title(), /поток/u); await unchanged(); await click('Назад')
+  await click('Найти окно'); await telegramBack(); assert.ok(await button('Найти окно').isVisible())
+  await page.keyboard.press('Escape'); await dialog.locator('.preview').waitFor()
+  assert.equal(await title(), 'Ауд. 521')
+  await dialog.locator('.day-strip button').nth(1).click()
+  await click('Предыдущая неделя'); await unchanged()
+  await click('Сохранить'); assert.equal(await button('Сохранено').getAttribute('aria-disabled'), 'true')
+  assert.deepEqual((await saved()).map(p => p.name), ['Ауд. 521', home.profile]); await unchanged()
+  await click('Назад'); assert.equal(await title(), 'Поиск'); assert.equal(await query.inputValue(), '521')
+  await click('521'); assert.ok(await button('Сохранено').isVisible()); await telegramBack()
+  await click('Закрыть'); await unchanged()
+  assert.equal(await page.locator('dialog[open]').count(), 0)
+  await reviewShot(page, 'home-unchanged')
+  // This lesson used to display two missing-classification warnings.
+  await page.locator('.dashboard .lesson').filter({ has: page.locator('.room[aria-label="438"]') }).first().click()
+  assert.doesNotMatch(await dialog.innerText(), /Примечания|Тип занятия не указан|Неделя не отмечена/u)
+  await fullSheetShot(page, 'lesson-clean-notes')
+  await click('438'); assert.equal(await title(), 'Ауд. 438'); await unchanged()
+  await telegramBack(); await click('Закрыть')
+  await click('Аудитории'); await click('Дата'); await inspect(page, 'calendar for rooms')
+  await page.evaluate(() => document.querySelector('.calendar-dialog').requestClose())
+  assert.equal(await title(), 'Свободные аудитории')
+  await click('521'); assert.equal(await title(), 'Ауд. 521'); await unchanged()
+  await click('Назад'); assert.equal(await title(), 'Свободные аудитории'); await click('Закрыть')
+  await click('Поиск')
+  for (const [code, text] of [['dates-ambiguous', 'Даты требуют уточнения'], ['bounds-ambiguous', 'Период занятий требует уточнения'], ['explicit', 'Только:']]) {
+    const slots = schedule.slots.filter(s => code === 'explicit' ? s.explicitDates.length : s.ambiguities.includes(code))
+    const count = name => schedule.slots.filter(s => s.discipline.includes(name)).length
+    const sample = slots.sort((a, b) => count(a.discipline) - count(b.discipline))[0]
+    await query.fill(sample.discipline)
+    const results = dialog.locator('.result')
+    let found = false
+    for (let i = 0; i < await results.count(); i++) {
+      await results.nth(i).click()
+      const notes = dialog.locator('details[open], section[aria-label="Примечания"]')
+      if (await notes.count() && (await notes.innerText()).includes(text)) {
+        assert.doesNotMatch(await notes.innerText(), /Тип занятия не указан|Неделя не отмечена/)
+        if (code === 'explicit') assert.match(await notes.innerText(), /Только: \d+/u)
+        else assert.equal(await dialog.locator('details[open]').count(), 1)
+        found = true
+      }
+      await click('Закрыть')
+      if (found) break
+    }
+    assert.ok(found, `Missing visible lesson note: ${code}`)
+  }
+  await click('Закрыть'); await unchanged()
+  await go(page, '?demo=class'); assert.equal(await page.locator('.profile-bar').innerText(), home.profile)
+  await click(home.profile); await click('Ауд. 521')
+  assert.deepEqual(JSON.parse((await homeState(page)).active).r, ['ГК 521'], 'An explicit saved profile switch must still persist')
+  await page.context().close()
+  console.log('Previews: search, room 521, teacher, group, stream, nested lessons, windows, Telegram Back, bookmarks, unchanged home and real notes: PASS')
+}
+
+async function auditSchedules(create, go, schedule) {
+  const legacy = await create(390, 844, 1)
+  await legacy.addInitScript(() => Object.defineProperty(window, 'visualViewport', { value: undefined }))
+  await go(legacy, dark); await openSearch(legacy)
+  await legacy.setViewportSize({ width: 390, height: 464 })
+  await legacy.evaluate(() => window.dispatchEvent(new Event('resize')))
+  await checkViewport(legacy, 464, 0, 0)
+  await legacy.context().close()
+  console.log('Search: no visualViewport, layout resize: PASS')
+  await auditPreview(create, go, schedule)
+  for (const width of [390, 320, 1440]) {
+    const page = await create(width, width === 320 ? 760 : 844, width === 390 ? 2 : 1)
+    const dialog = page.locator('dialog[open]').last()
+    const button = name => dialog.getByRole('button', { name, exact: true })
+    const click = name => button(name).click()
+    const trigger = page.locator('.week-nav .date-picker')
+    const calendar = page.locator('.calendar-dialog[open]')
+    async function returned() {
+      await calendar.waitFor({ state: 'detached' })
+      assert.equal(await dialog.getAttribute('aria-label'), 'Вся неделя')
+      assert.ok(await trigger.evaluate(el => el === document.activeElement), 'Calendar must restore focus')
+    }
+    for (const [palette] of palettes) for (const mode of ['dark', 'light']) {
+      const label = `${palette}-${mode} ${width}px`
+      await go(page, `${demo}&palette=${palette}&mode=${mode}`)
+      await assertTheme(page, palette, mode)
+      const home = await homeState(page)
+      await page.getByRole('button', { name: 'Вся неделя' }).click()
+      const day = await trigger.getAttribute('value')
+      await trigger.click()
+      assert.equal(await calendar.getAttribute('aria-label'), 'Перейти к дате')
+      assert.equal(await calendar.getAttribute('aria-modal'), 'true')
+      assert.deepEqual(await calendar.locator('.month-grid span').allInnerTexts(), ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'])
+      assert.equal(await calendar.locator('.month-grid [aria-current=date][aria-pressed=true]:focus').count(), 1)
+      assert.ok(await button('Следующий месяц').isDisabled())
+      await page.keyboard.press('ArrowRight'); await page.keyboard.press('Enter'); await returned()
+      assert.notEqual(await trigger.getAttribute('value'), day)
+      await trigger.click(); await inspect(page, `calendar ${label}`)
+      if (palette === 'graphite' && width === 390) {
+        await reviewShot(page, `calendar-${mode}`)
+        assert.equal(await calendar.locator('h2').innerText(), 'Декабрь 2026')
+        assert.equal(await button('22 декабря 2026').getAttribute('aria-pressed'), 'true')
+        assert.ok(await button('1 января 2027').isDisabled())
+        for (let i = 0; i < 3; i++) await click('Предыдущий месяц')
+        assert.ok(await button('Предыдущий месяц').isDisabled())
+        assert.ok(await button('31 августа 2026').isDisabled())
+        await click('Следующий месяц'); await click('Закрыть'); await returned()
+        await trigger.click(); await page.mouse.click(4, 30); await returned()
+        await trigger.click(); await click('Сегодня'); await returned()
+        assert.equal(await trigger.getAttribute('value'), day)
+        await trigger.click()
+      }
+      await page.keyboard.press('Escape'); await returned(); await click('Закрыть')
+      const input = await openSearch(page)
+      await input.fill('521'); await click('521'); await inspect(page, `room preview ${label}`)
+      assert.deepEqual(await homeState(page), home)
+    }
+    await page.context().close()
+  }
+  console.log('Calendars and previews: 4 palettes x 2 modes x 3 widths, keyboard, focus, backdrop, semester bounds: PASS')
 }
 
 async function auditCampus(create, go, schedule) {
   const src = resolve(web, 'src')
   for (const file of await readdir(src, { recursive: true, withFileTypes: true })) {
-    if (file.isFile()) assert.doesNotMatch(await readFile(resolve(file.parentPath, file.name), 'utf8'), /лифт/iu, file.name)
+    if (!file.isFile()) continue
+    const source = await readFile(resolve(file.parentPath, file.name), 'utf8')
+    assert.doesNotMatch(source, /лифт|\b(?:lift|elevator|MapPin)\b|showPicker|type\s*=\s*['"]date['"]/iu, file.name)
+    if (file.name !== 'tokens.css') assert.doesNotMatch(source, /#[\da-f]{3,8}(?![\w-])/iu, file.name)
   }
   const page = await create(390, 844, 2)
   const dialog = page.locator('dialog[open]').last()
   const button = name => dialog.getByRole('button', { name, exact: typeof name === 'string' })
   const click = name => button(name).click()
   const active = async name => assert.equal(await button(name).getAttribute('aria-pressed'), 'true', name)
+  async function tapRoom(number) {
+    await dialog.locator(`[data-room="${number}"]`).tap()
+    assert.equal(await dialog.getAttribute('aria-label'), `Ауд. ${number}`)
+    await inspect(page, 'floor room preview')
+    await click('Назад'); await checkRoom(number)
+  }
   async function checkRoom(number) {
     assert.equal(await dialog.locator('.cad-room[aria-pressed=true]').getAttribute('data-room'), number)
     assert.equal(await dialog.locator('.map-info h2').innerText(), `Аудитория ${number}`)
@@ -271,18 +473,18 @@ async function auditCampus(create, go, schedule) {
     await click('План этажа'); await dialog.locator('.cad-plan').waitFor()
     await active('4 этаж'); await click(/^2-я пара,/u); await checkRoom('438')
     await inspect(page, `floor ${key}`)
-    if (key === 'twilight-dark') await mapShot(page, 'map-floor4-twilight')
+    if (key === 'twilight-dark') await fullSheetShot(page, 'map-floor4-twilight')
     if (key === 'graphite-dark') {
       assert.match(await dialog.innerText(), /Деканат/u)
       assert.equal(await dialog.locator('.cad-room').count(), 13)
       assert.equal(await dialog.locator('.map-bells button').count(), schedule.bells.length + 1)
-      await mapShot(page, 'map-floor4-dark')
+      await fullSheetShot(page, 'map-floor4-dark')
       await checkPlanGestures(page)
-      await dialog.locator('[data-room="400а"]').tap(); await checkRoom('400а')
+      await tapRoom('400а')
       await click('5 этаж'); await active('5 этаж'); await checkRoom('500')
       assert.equal(await dialog.locator('.cad-room').count(), 17)
-      await mapShot(page, 'map-floor5-dark')
-      await dialog.locator('[data-room="521а"]').tap(); await checkRoom('521а')
+      await fullSheetShot(page, 'map-floor5-dark')
+      await tapRoom('521а')
       await click('Вт'); await active('Вт'); await click(/^8-я пара,/u); await checkRoom('521а')
       await click(/^Сейчас/u); await active('Пн'); await checkRoom('521а')
       for (const [floor, count] of [[1, 3], [2, 1], [3, 0]]) {
@@ -296,7 +498,7 @@ async function auditCampus(create, go, schedule) {
     const text = await dialog.innerText()
     assert.match(text, /© OpenStreetMap contributors/u); assert.doesNotMatch(text, /\d+\s*мин/iu)
     assert.match(text, /50 м/u); assert.match(text, /34 аудитории/u)
-    if (palette === 'graphite') await mapShot(page, `map-campus-${mode}`)
+    if (palette === 'graphite') await fullSheetShot(page, `map-campus-${mode}`)
     await button(/^ФПМИ \(ГК\)/u).tap(); await active('План этажа'); await dialog.locator('.cad-plan').waitFor()
   }
   await click('Закрыть')
@@ -311,15 +513,20 @@ async function auditCampus(create, go, schedule) {
   assert.equal(await button('Показать на плане').count(), 0, 'No plan for a ФМО lesson')
   await click('Закрыть')
   await page.getByRole('button', { name: 'Вся неделя' }).click(); await click('Предыдущая неделя')
-  const monday = await dialog.locator('.week-nav input').inputValue()
+  const monday = await dialog.locator('.week-nav .date-picker').getAttribute('value')
   await dialog.locator('.week-day').first().click()
   await dialog.locator('.lesson').filter({ has: page.locator('.room[aria-label="438"]') }).first().click()
   await click('Показать на плане'); await checkRoom('438'); await active('4 этаж')
-  assert.equal(await dialog.locator('.map-date input').inputValue(), monday, 'Keep the date from the opened week')
+  assert.ok(monday)
+  assert.equal(await dialog.locator('.map-date .date-picker').getAttribute('value'), monday, 'Keep the date from the opened week')
+  await click('Дата на плане'); await inspect(page, 'calendar on plan')
+  await page.keyboard.press('Escape'); await active('План этажа')
+  assert.ok(await button('Дата на плане').evaluate(el => document.activeElement === el))
   await click('Сб'); await click(/^8-я пара,/u)
-  const saturday = await dialog.locator('.map-date input').inputValue()
+  const saturday = await dialog.locator('.map-date .date-picker').getAttribute('value')
   await click('Список')
-  assert.equal(await dialog.locator('input[type=date]').inputValue(), saturday)
+  assert.ok(saturday && saturday !== monday)
+  assert.equal(await dialog.locator('.date-picker').getAttribute('value'), saturday)
   assert.equal(await dialog.locator('.window-bells button').last().getAttribute('aria-pressed'), 'true')
   await page.context().close()
   for (const width of [320, 1440]) {
@@ -382,9 +589,12 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     async function swipe(target, direction) {
       const box = await target.boundingBox()
       const y = Math.round(box.y + box.height / 2)
+      // Drag past the snap midpoint, then pause before release. CDP delivery speed must not turn a drag into a fling.
+      const start = Date.now() / 1000 - .5
       for (let i = 0; i <= 6; i++) {
-        const x = 195 + direction * (80 - 32 * i)
+        const x = 195 + direction * (120 - 48 * i)
         await touch.send('Input.dispatchTouchEvent', {
+          timestamp: start + (i === 6 ? .5 : i * .06),
           type: i === 0 ? 'touchStart' : i === 6 ? 'touchEnd' : 'touchMove', touchPoints: i === 6 ? [] : [{ x, y }],
         })
       }
@@ -401,6 +611,7 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     // A new browser context with no shared filters, day, active profile or bookmarks.
     await go(page, '')
     assert.equal(await dialog.getAttribute('aria-label'), 'Выберите профиль')
+    assert.ok(await button('Студент').evaluate(el => el === document.activeElement), 'First run focuses the role, not dismissal')
     assert.equal(await page.locator('.profile-bar').innerText(), 'Весь факультет')
     assert.doesNotMatch(await dialog.innerText(), /12А/u)
     assert.equal(await dialog.locator('.number-grid [aria-pressed=true], .favorites').count(), 0)
@@ -468,19 +679,25 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     await swipe(page.locator('.lesson').first(), -1)
     await page.locator('.agenda h1').filter({ hasText: 'Понедельник' }).waitFor()
     assert.equal(await page.locator('dialog[open]').count(), 0, 'A swipe must not activate a lesson')
-    await swipe(page.locator('.carousel'), 1)
+    const carousel = page.locator('.carousel')
+    assert.equal(await carousel.evaluate(el => el.scrollLeft), 0, 'Start swiping from the first widget')
+    await swipe(carousel, 1)
     await page.waitForFunction(() => Math.abs(document.querySelector('.widget:nth-child(2)').getBoundingClientRect().left - 16) < 1)
     await audit('compass'); await page.locator('.widget').nth(1).click(); await audit('windows')
     await page.locator('.window-bells button').first().click(); await audit('window-rooms')
     assert.match(await dialog.innerText(), /Свободные аудитории/)
-    assert.equal(await button('План этажа').count(), 0, 'Common windows must only show the room list'); await close()
+    assert.equal(await button('План этажа').count(), 0, 'Common windows must only show the room list')
+    await dialog.locator('.room-grid button').first().click(); await inspect(page, 'common-window preview')
+    await click('Назад'); assert.equal(await dialog.getAttribute('aria-label'), 'Свободные аудитории'); await close()
     await click('На дату'); await page.locator('.window-day').waitFor(); await audit('window-date')
+    await click('Дата'); await inspect(page, 'calendar for common windows'); await close()
+    assert.ok(await button('Дата').evaluate(el => el === document.activeElement))
     await click('На неделю'); assert.equal(await page.locator('.window-day').count(), 6)
     const teacher = schedule.facets.teachers[0]
     await click('Добавить'); await dialog.getByRole('searchbox').fill(teacher); await audit('participants')
     await click(teacher); await click('Готово (3)'); await close()
     await page.locator('.availability').click(); await audit('free-now')
-    const nowCount = await page.locator('.room-grid span').count()
+    const nowCount = await page.locator('.room-grid button').count()
     assert.equal(Number(await page.locator('.availability .dial').innerText()), nowCount)
     await page.locator('.window-bells button').last().click(); await audit('free-selected'); await close()
     await click('Аудитории'); await close()
@@ -508,10 +725,12 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     const shownRooms = await dialog.locator('.row-label').allInnerTexts()
     assert.ok(shownRooms.length >= 1 && shownRooms.every(text => !text.includes('ГК')), `Room labels must omit ГК: ${JSON.stringify(shownRooms)}`)
     await audit('search-room')
+    const original = await homeState(page)
     await dialog.locator('.row-label').first().click()
-    assert.equal(await page.locator('.profile-bar').innerText(), `Ауд. ${shownRooms[0]}`)
-    await click(`Ауд. ${shownRooms[0]}`); await click('1 курс, 12А')
-    await click('Поиск')
+    assert.equal(await dialog.getAttribute('aria-label'), `Ауд. ${shownRooms[0]}`)
+    assert.deepEqual(await homeState(page), original)
+    await click('Назад')
+    assert.equal(await query.inputValue(), schedule.facets.rooms[0])
     await query.fill('математический анализ'); await page.locator('.result').first().click(); await audit('search-details'); await close(); await close()
     await click('Фильтры'); await audit('filters'); await click('Лекция'); await click(/^Показать \(/)
     assert.equal(await page.locator('.actions .badge').innerText(), '1')
@@ -558,6 +777,7 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     await openSearch(narrow); await narrow.keyboard.press('Escape')
     await narrow.getByRole('button', { name: 'Настройки' }).click(); await inspect(narrow, 'settings 320px')
     assert.match(await narrow.getByRole('dialog').innerText(), /Реальное/)
+    await auditSchedules(create, go, schedule)
     await auditCampus(create, go, schedule)
     assert.deepEqual(errors, [])
     console.log('Chromium: 0 console errors, 0 page errors, 0px horizontal overflow, all targets >=44px, no middots or arrows')

@@ -1,7 +1,10 @@
 import { Fragment, useMemo, useRef, useState, type PointerEvent } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, Clock3, DoorOpen, Search, Settings, SlidersHorizontal, UsersRound } from 'lucide-react'
-import { buildingSuffix, daySummary, lessonCount, lessonMeta, roomLabel, widgetSubject, type Clock } from './lib/agenda'
-import type { Schedule, Slot, Week } from './lib/model'
+import { Bookmark, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, DoorOpen, Search, Settings, SlidersHorizontal, UsersRound } from 'lucide-react'
+import { buildingSuffix, daySummary, groupSummary, lessonCount, lessonMeta, liveMetric, roomLabel, widgetSubject, type Clock } from './lib/agenda'
+import { clampDate } from './lib/calendar'
+import { matches, type Filters } from './lib/filters'
+import type { Schedule, Semester, Slot, Week } from './lib/model'
+import { profileLabel } from './lib/profiles'
 import { haptic } from './lib/telegram'
 import { addDays, dayLabel, days, effective, focusDate, inTerm, knownTime, longDays, monday, onDay, parity, validDate, weekday } from './lib/time'
 import type { Panel } from './Settings'
@@ -21,7 +24,20 @@ function useDays(data: Schedule, slots: Slot[], date: string) {
   }), [data, slots, start])
 }
 
-function Lesson({ slot, time, details }: { slot: Slot; time?: string; details: (slot: Slot) => void }) {
+function DayStrip({ strip, date, today, config, go }: {
+  strip: ReturnType<typeof useDays>; date: string; today: string; config: Semester; go: (day: string) => void
+}) {
+  return <div className="day-strip surface" role="group" aria-label="Дни недели">
+    {strip.map(({ day, name, lessons }, i) => <button key={day} aria-current={day === today ? 'date' : undefined}
+      aria-pressed={day === date} aria-label={`${name}, ${dayLabel(day)}, ${lessonCount(lessons.length)}`}
+      disabled={!inTerm(day, config)} onClick={() => go(day)}>
+      <span>{name}</span><strong className={day === today || i === 5 ? 'date-accent' : ''}>{Number(day.slice(-2))}</strong>
+      <span className="ticks" aria-hidden="true">{lessons.slice(0, 6).map(s => <i key={s.id} />)}</span>
+    </button>)}
+  </div>
+}
+
+function Lesson({ slot, time, details, preview }: { slot: Slot; time?: string; details: (slot: Slot) => void; preview?: Filters }) {
   const { start, end } = effective(slot)
   const active = time && start && end && start <= time && time < end
   const simple = slot.rooms.length === 1 && slot.roomNumber
@@ -32,7 +48,8 @@ function Lesson({ slot, time, details }: { slot: Slot; time?: string; details: (
     </span>
     <span className={`subject ${slot.kind}`}>
       <strong>{widgetSubject(slot.discipline)}</strong>
-      <small>{lessonMeta(slot)}</small>
+      <small>{lessonMeta(slot, preview?.t[0])}</small>
+      {preview && !preview.g.length && <small>{groupSummary(slot)}</small>}
       {slot.phase === 'conflict' && <small>Уточнить неделю</small>}
     </span>
     <span className="room" role="img" aria-label={roomLabel(slot)}>
@@ -42,7 +59,7 @@ function Lesson({ slot, time, details }: { slot: Slot; time?: string; details: (
   </button>
 }
 
-function Lessons({ lessons, details, time }: { lessons: Slot[]; details: (s: Slot) => void; time?: string }) {
+function Lessons({ lessons, details, time, preview }: { lessons: Slot[]; details: (s: Slot) => void; time?: string; preview?: Filters }) {
   const [expanded, setExpanded] = useState(false)
   const { gaps } = daySummary(lessons)
   const earlier = time ? lessons.filter(s => {
@@ -60,7 +77,7 @@ function Lessons({ lessons, details, time }: { lessons: Slot[]; details: (s: Slo
       return <Fragment key={slot.id}>
         {gap && (i > 0 || (time && time >= gap.start && time < (effective(slot).start ?? ''))) &&
           <div className="break-band">Перерыв {gap.minutes} мин</div>}
-        <Lesson slot={slot} details={details} time={time} />
+        <Lesson slot={slot} details={details} time={time} preview={preview} />
       </Fragment>
     })}
   </div>
@@ -131,14 +148,7 @@ export function Today({ data, slots, date, week, now, select, details, open, set
     </header>
     <main aria-label="Сегодня" className="dashboard">
       <Widgets {...{ data, slots, lessons, date, week, now, open, details }} />
-      <div className="day-strip surface" role="group" aria-label="Дни недели">
-        {strip.map(({ day, name, lessons }, i) => <button key={day} aria-current={day === now.date ? 'date' : undefined}
-          aria-pressed={day === date} aria-label={`${name}, ${dayLabel(day)}, ${lessonCount(lessons.length)}`}
-          disabled={!inTerm(day, config)} onClick={() => go(day)}>
-          <span>{name}</span><strong className={day === now.date || i === 5 ? 'date-accent' : ''}>{Number(day.slice(-2))}</strong>
-          <span className="ticks" aria-hidden="true">{lessons.slice(0, 6).map(s => <i key={s.id} />)}</span>
-        </button>)}
-      </div>
+      <DayStrip {...{ strip, date, config, go }} today={now.date} />
       <section className="agenda surface" aria-label="Расписание" {...swipe}>
         <div className="day-content">
           <h1 aria-live="polite"><DayHeading date={date} current={now.date} lessons={lessons} /></h1>
@@ -162,30 +172,71 @@ export function Today({ data, slots, date, week, now, select, details, open, set
   </>
 }
 
+function WeekNav({ day, today, config, week = 'all', change }: {
+  day: string; today: string; config: Semester; week?: Week; change: (day: string, picked?: boolean) => void
+}) {
+  const first = monday(day), last = addDays(first, 5)
+  const range = first.slice(0, 7) === last.slice(0, 7) ? `${Number(first.slice(-2))}–${dayLabel(last)}`
+    : `${dayLabel(first, 'short')} – ${dayLabel(last, 'short')}`
+  const step = week === 'all' ? 7 : 14
+  return <div className="week-nav">
+    <button className="icon circle" aria-label="Предыдущая неделя" disabled={addDays(last, -step) < config.semesterStart}
+      onClick={() => change(addDays(day, -step))}><ChevronLeft /></button>
+    <div className="week-range">{parity(day, config) === 'even' ? 'Чётная' : 'Нечётная'} неделя
+      <DatePicker label="Перейти к дате" caption={range} {...{ day, today, config }} change={date => change(date, true)} />
+    </div>
+    <button className="icon circle" aria-label="Следующая неделя" disabled={addDays(first, step) > config.semesterEnd}
+      onClick={() => change(addDays(day, step))}><ChevronRight /></button>
+  </div>
+}
+
+export function PreviewSheet({ filters, day, data, now, details, saved, save, close }: {
+  filters: Filters; day: string; data: Schedule; now: Clock; details: AgendaProps['details']; saved: boolean; save: () => void; close: () => void
+}) {
+  const config = data.semesterConfig
+  const [date, setDate] = useState(() => clampDate(day, config))
+  const slots = useMemo(() => data.slots.filter(s => matches(s, filters)), [data, filters])
+  const strip = useDays(data, slots, date)
+  const lessons = strip[weekday(date) - 1]?.lessons ?? onDay(slots, date, config)
+  const live = useMemo(() => liveMetric(slots, config, now, 'all'), [slots, config, now])
+  const title = profileLabel(filters)
+  const status = live.kind === 'live' || !live.slot ? live.description
+    : `Следующая пара ${'date' in live && live.date ? dayLabel(live.date) : 'сегодня'} в ${effective(live.slot).start}`
+  function change(to: string) { setDate(clampDate(to, config)) }
+  return <Sheet title={title} close={close} tall header={<>
+    <button className="pill" onClick={close}><ChevronLeft size={18} />Назад</button>
+    <button className="pill" aria-live="polite" aria-disabled={saved} onClick={saved ? undefined : save}>
+      {saved ? <><Check size={18} />Сохранено</> : <><Bookmark size={18} />Сохранить</>}
+    </button>
+  </>}>
+    <div className="preview">
+      <h2>{filters.r.length > 0 && <DoorOpen size={23} />}{title}</h2>
+      <p className="note">{status}</p>
+      <WeekNav day={date} today={now.date} {...{ config, change }} />
+      <DayStrip {...{ strip, date, config }} today={now.date} go={change} />
+      <div className="week-list">
+        <div aria-live="polite"><DayHeading date={date} current={now.date} lessons={lessons} /></div>
+        {lessons.length ? <Lessons key={date} lessons={lessons} details={slot => details(slot, date)}
+          time={date === now.date ? now.time : undefined} preview={filters} />
+          : <p className="note">На этот день занятий нет. Выберите другой день.</p>}
+      </div>
+    </div>
+  </Sheet>
+}
+
 export function WeekSheet({ data, slots, date, select, now, week, details, close }: AgendaProps & { close: () => void }) {
   const [day, setDay] = useState(date)
   const [expanded, setExpanded] = useState('')
   const config = data.semesterConfig
   const strip = useDays(data, slots, day)
-  const first = strip[0].day, last = strip[5].day
-  const range = first.slice(0, 7) === last.slice(0, 7) ? `${Number(first.slice(-2))}–${dayLabel(last)}`
-    : `${dayLabel(first, 'short')} – ${dayLabel(last, 'short')}`
-  const step = week === 'all' ? 7 : 14
-  function change(to: string) {
+  function change(to: string, picked = false) {
     if (!validDate(to)) return
-    setDay(focusDate(to, config, week)); setExpanded('')
+    const next = focusDate(to, config, week)
+    setDay(next); setExpanded(picked ? next : '')
   }
   function jump(to: string) { select(to); close() }
   return <Sheet title="Вся неделя" close={close} footer={<button className="primary" onClick={() => jump(now.date)}>Сегодня</button>}>
-    <div className="week-nav">
-      <button className="icon circle" aria-label="Предыдущая неделя" disabled={addDays(strip[5].day, -step) < config.semesterStart}
-        onClick={() => change(addDays(day, -step))}><ChevronLeft /></button>
-      <label>{parity(day, config) === 'even' ? 'Чётная' : 'Нечётная'} неделя
-        <DatePicker label="Перейти к дате" day={day} caption={range} config={config} change={change} />
-      </label>
-      <button className="icon circle" aria-label="Следующая неделя" disabled={addDays(strip[0].day, step) > config.semesterEnd}
-        onClick={() => change(addDays(day, step))}><ChevronRight /></button>
-    </div>
+    <WeekNav {...{ day, config, week, change }} today={now.date} />
     <div className="week-list">
       {strip.map(({ day, lessons }) => <section key={day}>
         <button className="week-day" aria-expanded={expanded === day} disabled={!inTerm(day, config)}

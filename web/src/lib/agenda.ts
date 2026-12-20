@@ -30,8 +30,8 @@ const subjects: Record<string, string> = {
 }
 export const subject = (name: string) => subjects[name] ?? name
 export const widgetSubject = (name: string) => subject(name).replace('математика и математическая логика', 'математика и логика')
-export function lessonMeta(slot: Slot) {
-  const teachers = slot.teachers.join(', ')
+export function lessonMeta(slot: Slot, viewedTeacher?: string) {
+  const teachers = slot.teachers.filter(t => t !== viewedTeacher).join(', ')
   const kind = slot.kind === 'other' ? '' : kinds[slot.kind]
   if (!teachers || !kind) return teachers || kind
   return `${teachers}, ${slot.kind === 'ksr' ? kind : kind.toLowerCase()}`

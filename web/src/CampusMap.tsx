@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
-import { ChevronUp, DoorOpen, Minus, Plus } from 'lucide-react'
-import { formatRoom, groupSummary, lessonMeta, numberLabel, subject, type Clock } from './lib/agenda'
+import { ChevronRight, ChevronUp, DoorOpen, Minus, Plus } from 'lucide-react'
+import { formatRoom, numberLabel, subject, type Clock } from './lib/agenda'
 import { buildings, campus, floors, isRoom, plans, roomAgenda, roomsOnFloor, roomSide, type Bay } from './lib/campusData'
-import { phaseNames, type Bell, type Schedule, type Slot } from './lib/model'
+import type { Filters } from './lib/filters'
+import { kinds, phaseNames, type Bell, type Schedule, type Slot } from './lib/model'
+import { roomProfile, teacherProfile } from './lib/profiles'
 import { addDays, dayLabel, days, effective, inTerm, knownTime, longDays, monday, parity, timeLabel, validDate, weekday } from './lib/time'
 import { freeRooms } from './lib/windows'
+import { GroupLinks } from './Lookup'
 import { DatePicker } from './ui'
 import './campus-map.css'
 
@@ -56,7 +59,7 @@ function PlanClock({ data, now, day, pair, change }: Period & { data: Schedule; 
   }, [pair])
   return <>
     <div className="map-date">
-      <DatePicker label="Дата на плане" day={day} caption={dayLabel(day)} config={config} change={chooseDay} />
+      <DatePicker label="Дата на плане" day={day} today={now.date} caption={dayLabel(day)} config={config} change={chooseDay} />
       <small>{phaseNames[parity(day, config)]}</small>
     </div>
     <div className="segments map-days" role="group" aria-label="День недели">
@@ -270,8 +273,14 @@ function PlanCanvas({ floor, setFloor, children }: { floor: number; setFloor: (n
   </div>
 }
 
-function LessonInfo({ slot }: { slot: Slot }) {
-  return <div><strong>{subject(slot.discipline)}</strong><small>{lessonMeta(slot)}</small><small>{groupSummary(slot)}</small></div>
+type Preview = (filters: Filters) => void
+function LessonInfo({ slot, preview }: { slot: Slot; preview: Preview }) {
+  return <div>
+    <strong>{subject(slot.discipline)}</strong>
+    {slot.kind !== 'other' && <small>{kinds[slot.kind]}</small>}
+    {slot.teachers.map(t => <button key={t} className="map-teacher" onClick={() => preview(teacherProfile(t))}>{t}<ChevronRight size={16} /></button>)}
+    <GroupLinks {...{ slot, preview }} />
+  </div>
 }
 
 function occupiedTime(slot: Slot) {
@@ -280,20 +289,24 @@ function occupiedTime(slot: Slot) {
   return time.start ? `Занята с ${time.start}, окончание не указано` : 'Занята, время уточняется'
 }
 
-function RoomInfo({ data, room, day, bell, back }: { data: Schedule; room: string; day: string; bell: Bell; back: () => void }) {
+function RoomInfo({ data, room, day, bell, preview, back }: {
+  data: Schedule; room: string; day: string; bell: Bell; preview: Preview; back: () => void
+}) {
   const { current, upcoming, until } = roomAgenda(data, day, bell, room)
   return <>
-    <header><DoorOpen size={23} /><h2>Аудитория {formatRoom(`ГК ${room}`)}</h2><small>{roomSide(room)}</small>
+    <header><h2><button className="map-room" onClick={() => preview(roomProfile(`ГК ${room}`))}>
+      <DoorOpen size={23} />Аудитория {formatRoom(`ГК ${room}`)}<ChevronRight size={17} />
+    </button></h2><small>{roomSide(room)}</small>
       <button className="icon" aria-label="Вернуться к плану" onClick={back}><ChevronUp size={20} /></button>
     </header>
     <small>{longDays[weekday(day) - 1]}, {dayLabel(day)}, {bell.pair ? `${bell.pair}-я пара` : bell.start}</small>
     {current.map(s => <section key={s.id}>
-      <p className="map-status">{occupiedTime(s)}</p><LessonInfo slot={s} />
+      <p className="map-status">{occupiedTime(s)}</p><LessonInfo slot={s} preview={preview} />
     </section>)}
     {!current.length && <p className="map-status map-free">Свободна {until ? `до ${until}` : `с ${bell.start} до конца дня`}</p>}
     {upcoming.length > 0 && <h3>Дальше в этот день</h3>}
     {upcoming.map(s => <div className="map-next" key={s.id}>
-      <time className="times">{effective(s).start}<small>{effective(s).end}</small></time><LessonInfo slot={s} />
+      <time className="times">{effective(s).start}<small>{effective(s).end}</small></time><LessonInfo slot={s} preview={preview} />
     </div>)}
     {!upcoming.length && current.length > 0 && <p className="note">Больше пар в этот день нет.</p>}
   </>
@@ -339,10 +352,10 @@ function Campus({ data, openFloor }: { data: Schedule; openFloor: () => void }) 
 
 interface Props {
   data: Schedule; now: Clock; day: string; bell: Bell; view: 'floor' | 'campus'; focus?: string | null
-  change: (p: Period) => void; openFloor: () => void
+  change: (p: Period) => void; openFloor: () => void; preview: Preview
 }
-export default function CampusMap({ data, now, day, bell, view, focus, change, openFloor }: Props) {
-  const root = useRef<HTMLDivElement>(null), info = useRef<HTMLElement>(null)
+export default function CampusMap({ data, now, day, bell, view, focus, change, openFloor, preview }: Props) {
+  const root = useRef<HTMLDivElement>(null)
   const [floor, setFloor] = useState(() => floors.find(n => roomsOnFloor(n).some(r => r === focus)) ?? 4)
   const [selected, setSelected] = useState<Record<number, string>>(() => ({ 4: '438', ...(focus && { [floor]: focus }) }))
   function showRoom() {
@@ -359,7 +372,7 @@ export default function CampusMap({ data, now, day, bell, view, focus, change, o
   const rooms = roomsOnFloor(floor), room = selected[floor] ?? rooms[0]
   function select(id: string) {
     setSelected({ ...selected, [floor]: id })
-    requestAnimationFrame(() => info.current?.scrollIntoView({ block: 'start' }))
+    preview(roomProfile(`ГК ${id}`))
   }
   return <div className="campus-map" ref={root}>
     <section className="surface map-filters">
@@ -372,8 +385,8 @@ export default function CampusMap({ data, now, day, bell, view, focus, change, o
       <PlanCanvas key={floor} {...{ floor, setFloor }}><Drawing {...{ floor, room, free, select }} /></PlanCanvas>
       {rooms.length > 0 && <div className="map-key"><span>Свободна</span><span>Занята</span><span>Выбрана</span></div>}
     </section>
-    <article className="surface map-info" aria-live="polite" ref={info}>
-      {room ? <RoomInfo {...{ data, room, day, bell }} back={showRoom} /> : <h2>На этом этаже нет аудиторий ФПМИ в расписании</h2>}
+    <article className="surface map-info" aria-live="polite">
+      {room ? <RoomInfo {...{ data, room, day, bell, preview }} back={showRoom} /> : <h2>На этом этаже нет аудиторий ФПМИ в расписании</h2>}
     </article>
     <p className="note">Учтены занятия всех курсов ФПМИ на выбранную дату. Расположение комнат приблизительное. Штриховкой отмечены места без номера в расписании.</p>
   </div>

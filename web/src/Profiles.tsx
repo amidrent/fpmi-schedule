@@ -30,7 +30,7 @@ export function ProfilePicker({ data, filters, profiles, choose, saved, close, f
         onClick={() => choose(p.filters)}>{p.name}</button>)}
     </div>}
     <Segments label="Профиль" options={[[ 'student', 'Студент' ], [ 'teacher', 'Преподаватель' ]]}
-      value={role} onChange={setRole} />
+      value={role} onChange={setRole} focus={firstRun} />
     {role === 'student' ? <>
       <h3>Курс</h3>
       <Segments label="Курс" options={data.facets.courses.map(c => [String(c), String(c)])} value={course} onChange={setCourse} />

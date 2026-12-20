@@ -5,16 +5,16 @@ import { FilterSheet } from './Filters'
 import { LessonSheet, SearchSheet } from './Lookup'
 import { ProfilePicker, SavedProfiles } from './Profiles'
 import { Settings, TimeSheet, type Panel } from './Settings'
-import { Today, WeekSheet } from './Today'
+import { PreviewSheet, Today, WeekSheet } from './Today'
 import { Rooms, suggestedTargets, Windows } from './Windows'
 import { clockFor, handoff, timeModes, type TimeMode } from './lib/agenda'
-import { blank, decode, encode, matches, type Filters, type Profile } from './lib/filters'
+import { blank, encode, matches, type Filters, type Profile } from './lib/filters'
 import type { Slot, Snapshot } from './lib/model'
-import { cleanName, filterStats, profileKey, profileLabel, subjectsFor, validFilters, validProfiles, type Density } from './lib/profiles'
+import { cleanName, filterStats, initialFilters, pin, profileKey, profileLabel, subjectsFor, validProfiles, type Density } from './lib/profiles'
 import { backHandler, haptic } from './lib/telegram'
 import { applyTheme, load, readAppearance, save, type Appearance } from './lib/themes'
 import { focusDate, onDay, parity, validDate } from './lib/time'
-import type { Target } from './lib/windows'
+import { lessonPeriod, type Target } from './lib/windows'
 import { syncDate, trackViewport } from './ui'
 import { useAppUpdate, useSchedule } from './useSchedule'
 
@@ -31,16 +31,9 @@ function readProfiles() {
   const profiles = load<unknown>('profiles', [])
   return validProfiles(profiles) ? profiles.map(p => ({ ...p, name: cleanName(p.name) })) : []
 }
-function initialFilters(profiles: Profile[], home: string) {
-  const shared = decode(location.search)
-  if (new URLSearchParams(location.search).has('day') || encode(shared)) return shared
-  const saved = profiles.find(p => profileKey(p.filters) === home)
-  if (saved) return saved.filters
-  const active = load<unknown>('active', null)
-  if (validFilters(active)) return active
-  // Only a fresh launch needs a choice. A stale home key still belongs to a returning user.
-  return home ? blank() : undefined
-}
+
+// Browsing never owns the dashboard filters or date. Only the last layer can be dismissed.
+type Layer = { slot: Slot; day: string; hint?: string } | { filters: Filters; day: string }
 
 export function App({ telegram = false }: { telegram?: boolean }) {
   const sync = useSchedule()
@@ -69,7 +62,7 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
     const raw = load<unknown>('homeKey', legacy ? profileKey(legacy.filters) : '')
     return typeof raw === 'string' ? raw : ''
   })
-  const [active, setActive] = useState(() => initialFilters(profiles, home))
+  const [active, setActive] = useState(() => initialFilters(location.search, profiles, home, load('active', null)))
   const filters = useMemo(() => active ?? blank(), [active])
   const [time, setTime] = useState<TimeMode>(() => {
     const demo = new URLSearchParams(location.search).get('demo')
@@ -82,13 +75,13 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
   })
   const [settings, setSettings] = useState(false)
   const [panel, setPanel] = useState<Panel | undefined>(active ? undefined : 'profile')
-  const [lesson, setLesson] = useState<{ slot: Slot; day: string; plan?: boolean }>()
+  const [layers, setLayers] = useState<Layer[]>([])
   const [participants, setParticipants] = useState<Target[]>()
   const [toSave, setToSave] = useState<Filters>()
   const [offlineReady, setOfflineReady] = useState(tauri)
   const slots = useMemo(() => data.slots.filter(s => matches(s, filters)), [data, filters])
   const stats = useMemo(() => filterStats(filters, subjectsFor(data, filters)), [data, filters])
-  const hasDialog = !!(settings || panel || lesson)
+  const hasDialog = !!(settings || panel || layers.length)
 
   useLayoutEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)')
@@ -145,7 +138,7 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
   }
   function close() { setPanel(undefined); setToSave(undefined) }
   function choose(f: Filters) {
-    update(f); close(); setLesson(undefined); setSettings(false)
+    update(f); close(); setSettings(false)
     window.scrollTo(0, 0)
   }
   const closePicker = active ? close : () => choose(filters)
@@ -154,9 +147,15 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
     if (panel === 'diff') acknowledge()
     setPanel(panel)
   }
-  function details(slot: Slot, day = date) { setLesson({ slot, day }) }
+  function storeProfiles(items: Profile[]) { setProfiles(items); save('profiles', items) }
+  function preview(filters: Filters, day = date) { setLayers(stack => [...stack, { filters, day }]) }
+  function details(slot: Slot, day = date) {
+    const today = !panel && !layers.length && day === now.date ? onDay(slots, day, config) : []
+    const hint = today.includes(slot) ? handoff(slot, today) : undefined
+    setLayers(stack => [...stack, { slot, day, hint }])
+  }
+  function back() { setLayers(stack => stack.slice(0, -1)) }
   const agenda = { data, slots, date, select, week: filters.p, now, details }
-  const today = lesson && !panel && lesson.day === now.date ? onDay(slots, lesson.day, config) : []
   return <div className="shell" data-density={density}>
     {stale && <p className="notice" role="status"><WifiOff size={17} />Сохранённая версия от {syncDate(data.generatedAt)}</p>}
     {appUpdated === true && <button className="notice" onClick={() => location.reload()}><RefreshCw size={17} />Доступно обновление. Обновить</button>}
@@ -169,21 +168,23 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
     {settings && <Settings {...{ data, filters, profiles, update, appearance, density, time, open }} hidden={stats.hidden}
       setAppearance={changeAppearance} setDensity={v => { setDensity(v); save('density', v) }} close={() => setSettings(false)} />}
     {panel === 'week' && <WeekSheet {...agenda} close={close} />}
-    {panel === 'search' && <SearchSheet data={data} details={details} choose={choose} close={close} />}
+    {panel === 'search' && <SearchSheet data={data} preview={preview} close={close}
+      details={slot => details(slot, lessonPeriod(data, date, slot).day)} />}
     {panel === 'profile' && <ProfilePicker {...{ data, filters, profiles, choose }} firstRun={!active} close={closePicker} saved={() => open('saved')} />}
     {panel === 'saved' && <SavedProfiles {...{ profiles, home, choose }} close={closePicker} filters={toSave ?? filters}
-      update={(items, key) => { setProfiles(items); setHome(key); save('profiles', items); save('homeKey', key) }} />}
+      update={(items, key) => { storeProfiles(items); setHome(key); save('homeKey', key) }} />}
     {panel === 'filters' && <FilterSheet data={data} filters={filters} apply={choose}
       store={f => { setToSave(f); open('saved') }} close={close} />}
     {panel === 'calendar' && <ExportSheet {...{ data, slots, filters, close }} />}
     {panel === 'diff' && <DiffSheet {...{ snapshot, filters, close }} />}
     {panel === 'time' && <TimeSheet time={time} change={changeTime} close={close} />}
     {panel === 'about' && <AboutSheet data={data} url={shareUrl(filters, date, tauri ? import.meta.env.VITE_DATA_BASE_URL : undefined).href} close={close} />}
-    {panel === 'rooms' && <Rooms {...{ data, date, now, close }} />}
-    {panel === 'windows' && <Windows {...{ data, date, now, close }} selected={participants ?? []} setSelected={setParticipants} />}
-    {lesson && <LessonSheet data={data} slot={lesson.slot} choose={choose} close={() => setLesson(undefined)}
-      hint={today.includes(lesson.slot) ? handoff(lesson.slot, today) : undefined} plan={() => setLesson({ ...lesson, plan: true })}
-      windows={() => { setParticipants(suggestedTargets(data, filters, lesson.slot)); setLesson(undefined); setPanel('windows') }} />}
-    {lesson?.plan && <Rooms data={data} date={lesson.day} now={now} focus={lesson.slot} close={() => setLesson({ ...lesson, plan: false })} />}
+    {panel === 'rooms' && <Rooms {...{ data, date, now, preview, close }} />}
+    {panel === 'windows' && <Windows {...{ data, date, now, preview, close }} selected={participants ?? []} setSelected={setParticipants} />}
+    {layers.map((layer, depth) => 'slot' in layer
+      ? <LessonSheet key={depth} {...layer} {...{ data, now, preview }} close={back} />
+      : <PreviewSheet key={depth} {...layer} {...{ data, now, details }} close={back}
+        saved={profiles.some(p => profileKey(p.filters) === profileKey(layer.filters))}
+        save={() => storeProfiles(pin(profiles, layer.filters))} />)}
   </div>
 }

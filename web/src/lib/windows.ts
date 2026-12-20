@@ -10,15 +10,17 @@ export function groupLabel(key: string) {
   return `${course} курс, ${group}${sub}`
 }
 export const targetLabel = (t: Target) => t.startsWith('g:') ? groupLabel(t.slice(2)) : t.slice(2)
-export function targets(data: Schedule): Target[] {
+export function groupKeys(data: Schedule) {
   const keys = new Set<string>()
   for (const slot of data.slots) for (const key of slot.groupKeys) {
     const [course, group] = key.split('-')
     keys.add(`${course}-${group}`)
     keys.add(key)
   }
-  return [...[...keys].sort((a, b) => a.localeCompare(b, 'ru', { numeric: true })).map(groupTarget),
-    ...data.facets.teachers.map(teacherTarget)]
+  return [...keys].sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }))
+}
+export function targets(data: Schedule): Target[] {
+  return [...groupKeys(data).map(groupTarget), ...data.facets.teachers.map(teacherTarget)]
 }
 export function groupOverlap(a: string, b: string) {
   const [ac, ag, as] = a.split('-'), [bc, bg, bs] = b.split('-')

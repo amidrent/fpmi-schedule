@@ -20,6 +20,14 @@ dialog::backdrop { background: var(--scrim); }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 16px 0; }
 .sheet-head h2 { font-size: 1.25rem; font-weight: 600; }
 .sheet-head .icon { background: var(--surface-elevated); }
+.sheet-head .pill[aria-disabled='true'] { cursor: default; color: var(--soft-ink); }
+.preview h2 { display: flex; align-items: center; gap: 10px; font-size: 1.375rem; }
+.preview > .note { margin-top: 6px; }
+.preview .day-strip { background: var(--control-track); margin-bottom: 20px; }
+.preview .day-heading { border-bottom: 1px solid var(--hairline); padding-bottom: 16px; }
+.lesson-groups { align-items: center; font-size: .9375rem; }
+.lesson-groups .pill { padding-inline: 10px; border-radius: var(--icon-well); }
+.lesson-groups + .row { font-size: .9375rem; color: var(--soft-ink); }
 .sheet > .search { flex: none; margin-bottom: 12px; }
 .sheet-body {
   flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 12px;
@@ -79,17 +87,43 @@ dialog::backdrop { background: var(--scrim); }
 .window-bells button[aria-pressed='true'] small { color: inherit; }
 .room-group { border-top: 1px solid var(--hairline); margin-top: 18px; }
 .room-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 10px; }
-.room-grid span { font-size: .9375rem; }
+.room-grid button { font-size: .9375rem; background: var(--surface-elevated); border-radius: var(--icon-well); }
 .week-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
-.week-nav label { min-width: 0; display: grid; gap: 6px; color: var(--ink-secondary); text-align: center; font-size: .875rem; }
-.date-picker { position: relative; display: grid; min-width: 0; }
-.date-picker > span, .date-picker input {
+.week-range { min-width: 0; display: grid; gap: 6px; color: var(--ink-secondary); text-align: center; font-size: .875rem; }
+.date-picker {
   display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 48px;
   font-size: 1rem; padding: 6px 16px; border-radius: var(--pill); background: var(--surface-elevated); color: var(--ink-primary);
 }
-.date-picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.date-picker input:focus-visible { opacity: 1; }
-.week-nav .date-picker > span { justify-content: center; font-size: .9375rem; }
+.week-nav .date-picker { justify-content: center; font-size: .9375rem; }
+.calendar-dialog {
+  position: fixed; inset: calc(var(--vv-top, 0px) + var(--top)) 0 calc(var(--kb, 0px) + var(--bottom)); margin: auto;
+  width: min(100%, clamp(320px, 100% - 32px, 388px)); max-width: none;
+  max-height: calc(var(--vvh, 100dvh) - var(--top) - var(--bottom) - 24px);
+  border-radius: var(--squircle); background: var(--surface); overscroll-behavior: contain;
+  color: var(--ink-primary); font-size: 1rem; text-align: center;
+}
+.calendar { padding: 18px 0 20px; }
+.month-head, .month-footer { display: flex; align-items: center; gap: 10px; margin-inline: 18px; }
+.month-head { justify-content: space-between; }
+.month-head .circle { background: var(--surface-elevated); }
+.month-footer { justify-content: flex-end; padding-top: 16px; border-top: 1px solid var(--hairline); }
+.month-footer button { flex: 1; min-height: 48px; }
+.month-grid {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 2px;
+  margin: 14px clamp(6px, 50% - 154px, 16px) 16px;
+}
+.month-grid span { padding-block: 6px; font-size: .875rem; color: var(--ink-secondary); }
+.month-grid button { position: relative; min-width: 0; min-height: 46px; border-radius: var(--icon-well); }
+.month-grid button:is(:nth-child(7n+6), :nth-child(7n)) { color: var(--soft-ink); }
+.month-grid button[data-adjacent] { color: var(--ink-secondary); }
+.month-grid button[aria-pressed='true'] { background: var(--ink-primary); color: var(--surface); font-weight: 700; outline-color: var(--surface); }
+.month-grid button[aria-current='date']::after {
+  content: ''; position: absolute; left: calc(50% - 2.5px); bottom: 5px; width: 5px; height: 5px;
+  background: var(--status-date-accent); border-radius: 50%;
+}
+@media (hover: hover) and (pointer: fine) {
+  .month-grid button:enabled[aria-pressed='false']:hover { background: var(--surface-elevated); }
+}
 .week-day { width: 100%; display: flex; gap: 7px; align-items: center; min-height: 82px; text-align: left; }
 .week-day .day-heading { flex: 1; }
 .week-day .day-heading strong { font-size: 1.09375rem; }
