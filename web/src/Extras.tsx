@@ -1,40 +1,41 @@
 import { useMemo, useState } from 'react'
-import { ArrowRight, BookMarked, Check, Download, ExternalLink, History, Palette, Share2 } from 'lucide-react'
-import { filterTitle, matches, type Filters } from './lib/filters'
+import { ArrowRight, ExternalLink, Share2 } from 'lucide-react'
+import { matches, type Filters } from './lib/filters'
 import { calendar, downloadCalendar } from './lib/ics'
 import type { Diff, MutableField, Schedule, Slot, Snapshot } from './lib/model'
-import { themes, themeKeys, type Theme } from './lib/themes'
 import { days, effective, timeLabel } from './lib/time'
-import { groupLabel } from './lib/windows'
+import { groupSummary, numberLabel } from './lib/agenda'
+import { cleanName, profileLabel, subjectChoices } from './lib/profiles'
 import { Row, Segments, Sheet } from './ui'
 
-export type Extra = 'more' | 'themes' | 'profiles' | 'calendar' | 'diff'
-export function More({ show, share, close, theme }: {
-  show: (sheet: Extra) => void; share: () => void; close: () => void; theme: Theme
-}) {
-  return <Sheet title="Ещё" close={close}>
-    <Row click={() => show('profiles')}><BookMarked size={20} />Мои профили</Row>
-    <Row click={() => show('themes')}><Palette size={20} />Оформление · {themes[theme][0]}</Row>
-    <Row click={share}><Share2 size={20} />Поделиться расписанием</Row>
-    <Row click={() => show('calendar')}><Download size={20} />Экспорт в календарь</Row>
-    <Row click={() => show('diff')}><History size={20} />Изменения и источники</Row>
-    <p className="note">Время Минска, UTC+3. После первой загрузки расписание доступно без интернета.</p>
-  </Sheet>
-}
-
-export function Themes({ value, change, close }: { value: Theme; change: (t: Theme) => void; close: () => void }) {
-  return <Sheet title="Оформление" close={close}>
-    {themeKeys.map(k => <button key={k} className="row" aria-pressed={k === value} onClick={() => change(k)}>
-      <span className="flex items-center gap-3"><span className="swatch" style={{ backgroundColor: themes[k][1], color: themes[k][2] }} />{themes[k][0]}</span>
-      {k === value && <Check size={20} />}
-    </button>)}
+export function AboutSheet({ data, url, close }: { data: Schedule; url: string; close: () => void }) {
+  const [status, setStatus] = useState('')
+  async function share() {
+    try {
+      if (navigator.share) return await navigator.share({ title: 'Расписание ФПМИ БГУ', url })
+      await navigator.clipboard.writeText(url)
+      setStatus('Ссылка скопирована')
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) setStatus('Скопируйте ссылку вручную')
+    }
+  }
+  return <Sheet title="О приложении" close={close}>
+    <h2>Расписание ФПМИ БГУ</h2>
+    <p className="note">Независимый клиент расписания факультета. Время Минска, UTC+3. Профили и расписание хранятся на этом устройстве.</p>
+    <p>{numberLabel(data.slots.length, 'занятие', 'занятия', 'занятий')} за {data.semesterConfig.year} учебный год</p>
+    <p className="note">Обновлено {new Date(data.generatedAt).toLocaleString('ru-RU', { timeZone: 'Europe/Minsk', dateStyle: 'long', timeStyle: 'short' })}</p>
+    <a className="row" href={data.semesterConfig.folderUrl} target="_blank" rel="noreferrer">Открыть источник <ExternalLink size={18} /></a>
+    <Row icon={Share2} click={share}>Поделиться расписанием</Row>
+    <p role="status" className="note">{status}</p>
+    {status && <input className="well" aria-label="Ссылка" value={url} readOnly onFocus={e => e.target.select()} />}
   </Sheet>
 }
 
 export function ExportSheet({ data, slots, filters, close }: { data: Schedule; slots: Slot[]; filters: Filters; close: () => void }) {
   const { ics, events, skipped } = useMemo(() => calendar(data, slots, filters.p), [data, slots, filters.p])
   return <Sheet title="Экспорт в календарь" close={close}>
-    <h3>{filterTitle(filters)}</h3>
+    <h3>{profileLabel(filters)}</h3>
+    {filters.a.length > 0 && <p className="note">Предметы: {subjectChoices(filters.a).map(([label]) => label).join(', ')}</p>}
     <p>{data.semesterConfig.semesterStart} — {data.semesterConfig.semesterEnd}</p>
     <p className="note">Событий и серий: {events}. Время Минска. Файл содержит занятия за семестр, соответствующие фильтрам.</p>
     {!!skipped && <p className="note">Пропущено занятий: {skipped}. Не удалось однозначно определить даты, неделю или время.</p>}
@@ -53,7 +54,7 @@ function value(slot: Slot, field: MutableField) {
 function Changed({ change }: { change: Diff['changed'][number] }) {
   const { before, after, fields } = change
   return <article className="change">
-    <strong>{after.discipline}</strong><small>{days[after.weekday - 1]} · {after.groupKeys.map(groupLabel).join(', ')}</small>
+    <strong>{after.discipline}</strong><small>{days[after.weekday - 1]}, {groupSummary(after)}</small>
     {fields.map(f => <div key={f}><span className="muted">{captions[f]}</span>
       <div className="before-after flex items-center gap-2"><span>{value(before, f)}</span><ArrowRight size={17}/><span>{value(after, f)}</span></div>
     </div>)}
@@ -68,7 +69,7 @@ export function DiffSheet({ snapshot, filters, close }: { snapshot: Snapshot; fi
   const generated = new Date(schedule.generatedAt).toLocaleString('ru-RU', {
     timeZone: 'Europe/Minsk', dateStyle: 'medium', timeStyle: 'short',
   })
-  return <Sheet title="Изменения" close={close}>
+  return <Sheet title="История изменений" close={close}>
     <Segments label="Область изменений" value={scope} onChange={setScope}
       options={[[ 'profile', 'Только мой профиль' ], ['all', 'Весь факультет']]} />
     {!changes.length && !added.length && !removed.length && <p className="note">
@@ -76,15 +77,16 @@ export function DiffSheet({ snapshot, filters, close }: { snapshot: Snapshot; fi
     </p>}
     {changes.map(c => <Changed key={c.id} change={c} />)}
     {[...added, ...removed].map(s => <article className="change" key={s.id}>
-      <strong>{added.includes(s) ? 'Добавлено' : 'Убрано'} · {s.discipline}</strong>
-      <small>{days[s.weekday - 1]}, {timeLabel(effective(s))} · {s.roomRaw ?? '—'} · {s.groupKeys.map(groupLabel).join(', ')}</small>
+      <strong>{added.includes(s) ? 'Добавлено' : 'Убрано'}: {s.discipline}</strong>
+      <small>{days[s.weekday - 1]}, {timeLabel(effective(s))}, {s.roomRaw ?? '—'}</small>
+      <small>{groupSummary(s)}</small>
       <small>{s.teachers.join(', ')}</small>
     </article>)}
-    <h3>Источники</h3><p className="muted">Синхронизация: {generated} · Минск</p>
+    <h3>Источники</h3><p className="muted">Синхронизация: {generated} по Минску</p>
     {schedule.syncWarnings.map(w => <p className="note" key={w}>{w}</p>)}
     {schedule.books.map(book => <a key={book.id} className="row" target="_blank" rel="noreferrer"
       href={`https://drive.google.com/file/d/${encodeURIComponent(book.id)}/view`}>
-      <span>{book.name}</span><ExternalLink size={17} /></a>)}
+      <span>{cleanName(book.name)}</span><ExternalLink size={17} /></a>)}
     <a className="row link" href={schedule.semesterConfig.folderUrl} target="_blank" rel="noreferrer">Папка ФПМИ БГУ <ExternalLink size={18} /></a>
   </Sheet>
 }

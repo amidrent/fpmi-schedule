@@ -1,146 +1,202 @@
-import { useRef } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Info, MapPin } from 'lucide-react'
-import { blank, type Filters } from './lib/filters'
-import { kinds, phaseNames, type Schedule, type Slot, type Week } from './lib/model'
-import { addDays, dayLabel, days, effective, inTerm, longDays, minskNow, monday, nowNext, onDay, parity, timeLabel, weekday } from './lib/time'
-import { groupLabel } from './lib/windows'
+import { Fragment, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { ChevronDown, ChevronLeft, ChevronRight, Clock3, DoorOpen, Search, Settings, SlidersHorizontal, UsersRound } from 'lucide-react'
+import { daySummary, lessonCount, lessonMeta, roomLabel, widgetSubject, type Clock } from './lib/agenda'
+import type { Schedule, Slot, Week } from './lib/model'
 import { haptic } from './lib/telegram'
-import { lessonCount, Row, Segments, Sheet, weekShort } from './ui'
+import { addDays, dayLabel, days, effective, focusDate, inTerm, knownTime, longDays, monday, onDay, parity, validDate, weekday } from './lib/time'
+import type { Panel } from './Settings'
+import { DatePicker, Sheet, syncDate } from './ui'
+import { Widgets } from './Widgets'
 
-type Clock = ReturnType<typeof minskNow>
-const pairOf = (slot: Slot, data: Schedule) => data.bells.find(b => b.start === effective(slot).start)?.pair
-
-export function Live({ data, slots, now, jump }: { data: Schedule; slots: Slot[]; now: Clock; jump: () => void }) {
-  const state = nowNext(slots, data.semesterConfig, now)
-  const pair = state.slot && pairOf(state.slot, data)
-  const status = !inTerm(now.date, data.semesterConfig) ? 'Сегодня вне семестра'
-    : state.status === 'active' ? `Идёт ${pair ? `${pair}-я пара` : 'занятие'} · осталось ${state.remaining} мин`
-    : state.status === 'next' ? `Следующая пара через ${state.remaining} мин`
-    : onDay(slots, now.date, data.semesterConfig).length ? 'На сегодня пары закончились' : `Сегодня, ${dayLabel(now.date)} · пар нет`
-  return <button className={`live ${state.status}`} onClick={jump}>
-    <span className="flex items-center gap-2"><span className="led" />{status}</span>
-    {state.slot && <small>{state.slot.discipline} · {timeLabel(effective(state.slot))}</small>}
-    {state.status === 'active' && <progress aria-label="Ход пары" max="1" value={state.progress} />}
-  </button>
+interface AgendaProps {
+  data: Schedule; slots: Slot[]; date: string; week: Week; now: Clock
+  select: (date: string) => void; details: (slot: Slot) => void
 }
 
-function Lesson({ slot, active, open }: { slot: Slot; active: boolean; open: () => void }) {
-  const { start, end } = effective(slot)
-  const room = slot.roomRaw && !/^\d+н-\d+п$/i.test(slot.roomRaw) ? slot.roomRaw : null
-  const simple = room && slot.rooms.length === 1 && slot.roomNumber && room.length <= 10
-  return <button className={`lesson ${active ? 'raised current' : ''}`} onClick={open}>
-    <span className="times mono">{start ?? '—'}<small>{end ?? '—'}</small></span>
-    <span className={`rule ${slot.kind}`} />
-    <span className="subject"><strong>{slot.discipline}</strong>
-      <small>{slot.teachers.join(', ')}</small>
-      {slot.phase !== 'every' && <small className="accent">{phaseNames[slot.phase]}</small>}
-      {slot.kind !== 'other' && <small>{kinds[slot.kind]}</small>}
-      {room && !simple && <small>{room}</small>}
-    </span>
-    <span className="room mono">{simple ? <>{slot.roomNumber}<small>{slot.building}</small></> :
-      <small aria-label="Аудитория не указана">{!room && '—'}</small>}</span>
-  </button>
-}
-
-export function Today({ data, slots, date, select, week, setWeek, now, open, filters }: {
-  data: Schedule; slots: Slot[]; date: string; select: (date: string) => void; week: Week; setWeek: (p: Week) => void
-  now: Clock; open: (slot: Slot) => void; filters: () => void
-}) {
-  const config = data.semesterConfig, start = monday(date)
-  const strip = Array.from({ length: 6 }, (_, i) => {
+function useDays(data: Schedule, slots: Slot[], date: string) {
+  const start = monday(date)
+  return useMemo(() => days.slice(0, 6).map((name, i) => {
     const day = addDays(start, i)
-    return { day, lessons: onDay(slots, day, config) }
-  })
-  const list = strip[weekday(date) - 1]?.lessons ?? []
-  const touch = useRef<[number, number] | null>(null)
-  const step = week === 'all' ? 7 : 14
-  function go(to: string) {
-    if (inTerm(to, config)) { haptic(); select(to) }
+    return { day, name, lessons: onDay(slots, day, data.semesterConfig) }
+  }), [data, slots, start])
+}
+
+function Lesson({ slot, time, details }: { slot: Slot; time?: string; details: (slot: Slot) => void }) {
+  const { start, end } = effective(slot)
+  const active = time && start && end && start <= time && time < end
+  const simple = slot.rooms.length === 1 && slot.roomNumber
+  return <button className="lesson" onClick={() => details(slot)} aria-current={active ? 'time' : undefined}>
+    <span className="times">
+      <strong>{start ?? '—'}</strong><small>{end ?? '—'}</small>
+      {active && <span className="live-dot" aria-label="Идёт сейчас" />}
+    </span>
+    <span className={`subject ${slot.kind}`}>
+      <strong>{widgetSubject(slot.discipline)}</strong>
+      <small>{lessonMeta(slot)}</small>
+      {slot.phase === 'conflict' && <small>Уточнить неделю</small>}
+    </span>
+    <span className="room" aria-label={roomLabel(slot)}>
+      {simple ? <><strong>{slot.roomNumber}</strong><small>{slot.building}</small></>
+        : <small>{slot.rooms.length > 1 ? `${slot.rooms.length} ауд.` : slot.roomRaw || '—'}</small>}
+    </span>
+  </button>
+}
+
+function Lessons({ lessons, details, time }: { lessons: Slot[]; details: (s: Slot) => void; time?: string }) {
+  const [expanded, setExpanded] = useState(false)
+  const { gaps } = daySummary(lessons)
+  const earlier = time ? lessons.filter(s => {
+    const interval = effective(s)
+    return knownTime(interval) && interval.end <= time
+  }) : []
+  const collapse = earlier.length > 0 && earlier.length < lessons.length
+  const visible = collapse && !expanded ? lessons.filter(s => !earlier.includes(s)) : lessons
+  return <div className="lessons">
+    {collapse && <button className="earlier" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      Ранее сегодня ({earlier.length})<ChevronDown size={18} />
+    </button>}
+    {visible.map((slot, i) => {
+      const gap = gaps.find(g => g.beforeId === slot.id)
+      return <Fragment key={slot.id}>
+        {gap && (i > 0 || (time && time >= gap.start && time < (effective(slot).start ?? ''))) &&
+          <div className="break-band">Перерыв {gap.minutes} мин</div>}
+        <Lesson slot={slot} details={details} time={time} />
+      </Fragment>
+    })}
+  </div>
+}
+
+function DayHeading({ date, current, lessons }: { date: string; current: string; lessons: Slot[] }) {
+  return <span className="day-heading">
+    <span><small className={date === current || weekday(date) === 6 ? 'date-accent' : ''}>{dayLabel(date)}</small>
+      <strong>{longDays[weekday(date) - 1]}</strong></span>
+    <span className="day-summary">{daySummary(lessons).label}</span>
+  </span>
+}
+
+function useDaySwipe(move: (direction: number) => void) {
+  const start = useRef<{ x: number; y: number } | null>(null)
+  const dragged = useRef(false)
+  function reset(event: PointerEvent<HTMLElement>) {
+    event.currentTarget.removeAttribute('data-drag')
+    event.currentTarget.style.removeProperty('--shift')
+    start.current = null
   }
-  function swipe(direction: number) {
-    const n = weekday(date)
+  return {
+    onPointerDown(e: PointerEvent) {
+      dragged.current = false
+      start.current = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY } : null
+    },
+    onPointerMove(e: PointerEvent<HTMLElement>) {
+      if (!start.current) return
+      const dx = e.clientX - start.current.x
+      if (!dragged.current && (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(e.clientY - start.current.y) * 1.4)) return
+      if (!dragged.current) e.currentTarget.setPointerCapture(e.pointerId)
+      dragged.current = true
+      e.currentTarget.dataset.drag = 'true'
+      e.currentTarget.style.setProperty('--shift', `${Math.sign(dx) * Math.min(Math.abs(dx), 64)}px`)
+    },
+    onPointerUp(e: PointerEvent<HTMLElement>) {
+      if (!start.current) return
+      const dx = e.clientX - start.current.x
+      if (dragged.current && Math.abs(dx) > 45) move(dx < 0 ? 1 : -1)
+      reset(e)
+    },
+    onPointerCancel: reset,
+    onClickCapture(e: React.MouseEvent) { if (dragged.current && e.detail) e.stopPropagation() },
+  }
+}
+
+export function Today({ data, slots, date, week, now, select, details, open, settings, profile, count, offlineReady }: AgendaProps & {
+  open: (panel: Panel) => void; settings: () => void; profile: string; count: number; offlineReady: boolean
+}) {
+  const strip = useDays(data, slots, date)
+  const lessons = strip[weekday(date) - 1]?.lessons ?? []
+  const config = data.semesterConfig
+  function go(day: string) {
+    if (inTerm(day, config)) { haptic(); select(day) }
+  }
+  const swipe = useDaySwipe(direction => {
+    const n = weekday(date), step = week === 'all' ? 7 : 14
     const delta = n === 1 && direction < 0 ? 5 - step : n === 6 && direction > 0 ? step - 5 : direction
     go(addDays(date, delta))
-  }
-  const previous = addDays(start, -step), next = addDays(start, step)
-  const current = nowNext(slots, config, now)
-  return <section className="agenda" aria-label="Расписание">
-    <div className="date-head flex items-center justify-between gap-2">
-      <div><h1>{dayLabel(date)}</h1><p>{date === now.date ? 'Сегодня · ' : ''}{longDays[weekday(date) - 1]}</p></div>
-      <div className="flex items-center">
-        <button className="icon" aria-label="Предыдущая неделя" disabled={addDays(previous, 5) < config.semesterStart}
-          onClick={() => go(addDays(date, -step) < config.semesterStart ? config.semesterStart : addDays(date, -step))}><ChevronLeft /></button>
-        <label className="icon date-picker"><CalendarDays size={21} />
-          <input type="date" aria-label="Перейти к дате" value={date} min={config.semesterStart} max={config.semesterEnd}
-            onClick={e => {
-              try { e.currentTarget.showPicker?.() } catch { /* Native tap fallback in embedded browsers. */ }
-            }} onChange={e => { if (e.target.value) select(e.target.value) }} />
-        </label>
-        <button className="icon" aria-label="Следующая неделя" disabled={next > config.semesterEnd}
-          onClick={() => go(addDays(date, step) > config.semesterEnd ? config.semesterEnd : addDays(date, step))}><ChevronRight /></button>
+  })
+  return <>
+    <header className="masthead">
+      <button className="circle icon" aria-label="Настройки" onClick={settings}><Settings size={23} /></button>
+      <div className="profile-bar">
+        <button onClick={() => open('profile')}><span>{profile}</span></button>
+        <button className="icon" aria-label="Поиск" onClick={() => open('search')}><Search size={22} /></button>
       </div>
-    </div>
-    <div className="day-strip" onTouchStart={e => { touch.current = [e.touches[0].clientX, e.touches[0].clientY] }}
-      onTouchEnd={e => {
-        if (!touch.current) return
-        const dx = e.changedTouches[0].clientX - touch.current[0], dy = e.changedTouches[0].clientY - touch.current[1]
-        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.4) swipe(dx < 0 ? 1 : -1)
-        touch.current = null
-      }}>
-      {strip.map(({ day, lessons }, i) => <button key={day} aria-current={day === now.date ? 'date' : undefined}
-        aria-pressed={day === date} aria-label={`${days[i]}, ${dayLabel(day)}, ${lessonCount(lessons.length)}`}
-        disabled={!inTerm(day, config)} onClick={() => go(day)}>
-        <span>{days[i]}</span><strong>{Number(day.slice(-2))}</strong>
-        <span className="day-count">{lessons.length ? lessonCount(lessons.length) : '–'}</span>
-      </button>)}
-    </div>
-    <div className="parity flex items-center justify-between gap-2">
-      <span>{phaseNames[parity(date, config)]}</span>
-      <Segments small label="Выбор недели" options={weekShort} value={week} onChange={setWeek} />
-    </div>
-    <div key={date} className="lessons">
-      {list.map(slot => <Lesson key={slot.id} slot={slot} open={() => open(slot)}
-        active={now.date === date && current.status === 'active' && current.slot.id === slot.id} />)}
-      {!list.length && <div className="empty"><h2>Занятий нет</h2><p>На этот день по вашему выбору пар нет.</p>
-        <button className="raised" onClick={filters}>Изменить фильтры</button></div>}
-    </div>
-  </section>
+    </header>
+    <main aria-label="Сегодня" className="dashboard">
+      <Widgets {...{ data, slots, lessons, date, week, now, open, details }} />
+      <div className="day-strip surface" role="group" aria-label="Дни недели">
+        {strip.map(({ day, name, lessons }, i) => <button key={day} aria-current={day === now.date ? 'date' : undefined}
+          aria-pressed={day === date} aria-label={`${name}, ${dayLabel(day)}, ${lessonCount(lessons.length)}`}
+          disabled={!inTerm(day, config)} onClick={() => go(day)}>
+          <span>{name}</span><strong className={day === now.date || i === 5 ? 'date-accent' : ''}>{Number(day.slice(-2))}</strong>
+          <span className="ticks" aria-hidden="true">{lessons.slice(0, 6).map(s => <i key={s.id} />)}</span>
+        </button>)}
+      </div>
+      <section className="agenda surface" aria-label="Расписание" {...swipe}>
+        <div className="day-content">
+          <h1 aria-live="polite"><DayHeading date={date} current={now.date} lessons={lessons} /></h1>
+          {lessons.length ? <Lessons key={date} lessons={lessons} details={details} time={date === now.date ? now.time : undefined} />
+            : <div className="empty"><h2>Занятий нет</h2><p>На этот день в расписании нет пар по вашему выбору.</p>
+              <button className="pill" onClick={() => open('filters')}>Изменить фильтры</button></div>}
+        </div>
+        <button className="primary week-action" onClick={() => open('week')}>Вся неделя <ChevronRight size={18} /></button>
+      </section>
+      <div className="actions">
+        <button className="surface" onClick={() => open('rooms')}><DoorOpen size={26} />Аудитории</button>
+        <button className="surface" onClick={() => open('windows')}>
+          <span className="window-icon"><Clock3 size={22} /><UsersRound size={17} /></span>Общие окна
+        </button>
+        <button className="surface" onClick={() => open('filters')}><SlidersHorizontal size={26} />Фильтры
+          {count > 0 && <span className="badge" aria-label={`Активных фильтров: ${count}`}>{count}</span>}
+        </button>
+      </div>
+    </main>
+    <footer><span>Обновлено {syncDate(data.generatedAt)}</span>{offlineReady && <span>Офлайн готов</span>}</footer>
+  </>
 }
 
-const issues: Record<string, string> = {
-  'phase-conflict': 'Уточнить неделю', 'phase-unknown': 'Неделя не отмечена в книге',
-  'kind-unknown': 'Тип занятия не указан', 'kind-conflict': 'Указано несколько типов занятия',
-  'time-unknown': 'Время не распознано', 'dates-ambiguous': 'Даты требуют уточнения',
-  'bounds-ambiguous': 'Период занятий требует уточнения',
-}
-export function LessonSheet({ slot, data, close, choose, windows }: {
-  slot: Slot; data: Schedule; close: () => void; choose: (f: Filters) => void; windows: () => void
-}) {
-  const pair = pairOf(slot, data), { from, to } = slot.bounds
-  const streams = [...new Set(slot.groups.map(g => g.stream).filter(Boolean))]
-  const departments = [...new Set(slot.groups.map(g => g.department).filter(Boolean))]
-  return <Sheet title={pair ? `${pair}-я пара` : 'Занятие'} close={close}
-    footer={<button className="primary w-full" onClick={windows}>Найти окно</button>}>
-    <h2 className="mt-2">{slot.discipline}</h2>
-    <p className="note">{kinds[slot.kind]} · {phaseNames[slot.phase]}{slot.phaseInferred && ' (по умолчанию)'}</p>
-    <p className="detail-time flex items-center gap-2"><Clock3 size={18} />{longDays[slot.weekday - 1]}, <span className="mono">{timeLabel(effective(slot))}</span></p>
-    {slot.altTime && <p className="note">Время в сетке: {timeLabel(slot)}</p>}
-    <h3>Преподаватели</h3>
-    {slot.teachers.map(t => <Row key={t} click={() => choose({ ...blank(), t: [t] })}>{t}</Row>)}
-    <h3>Аудитория</h3>
-    {slot.rooms.map(r => <Row key={r} click={() => choose({ ...blank(), r: [r] })}><MapPin size={18} />{r}</Row>)}
-    {slot.rooms.length > 1 && <p className="note">В книге: {slot.roomRaw}</p>}
-    {!slot.rooms.length && (slot.roomRaw ? <Row click={() => choose({ ...blank(), r: [slot.roomRaw!] })}>
-      <MapPin size={18} />{slot.roomRaw} · {slot.building}</Row> : <p>Не указана</p>)}
-    <h3>Группы и поток</h3>
-    <p>{slot.groupKeys.map(groupLabel).join(', ')}</p>
-    {streams.map(s => <p className="muted" key={s}>{s}</p>)}
-    {!!departments.length && <p>Кафедра: {departments.join(', ')}</p>}
-    <h3>Период</h3>
-    <p>{from ?? data.semesterConfig.semesterStart} — {to ?? data.semesterConfig.semesterEnd}</p>
-    {!!slot.explicitDates.length && <p>Только: {slot.explicitDates.map(d => dayLabel(d)).join(', ')}</p>}
-    {!!slot.ambiguities.length && <details className="ambiguities"><summary><Info size={17} /> Примечания к разбору ({slot.ambiguities.length})</summary>
-      {slot.ambiguities.map(code => <p key={code}>{issues[code] || code}<small>{code}</small></p>)}
-    </details>}
+export function WeekSheet({ data, slots, date, select, now, week, details, close }: AgendaProps & { close: () => void }) {
+  const [day, setDay] = useState(date)
+  const [expanded, setExpanded] = useState('')
+  const config = data.semesterConfig
+  const strip = useDays(data, slots, day)
+  const first = strip[0].day, last = strip[5].day
+  const range = first.slice(0, 7) === last.slice(0, 7) ? `${Number(first.slice(-2))}–${dayLabel(last)}`
+    : `${dayLabel(first, 'short')} – ${dayLabel(last, 'short')}`
+  const step = week === 'all' ? 7 : 14
+  function change(to: string) {
+    if (!validDate(to)) return
+    setDay(focusDate(to, config, week)); setExpanded('')
+  }
+  function jump(to: string) { select(to); close() }
+  return <Sheet title="Вся неделя" close={close} footer={<button className="primary" onClick={() => jump(now.date)}>Сегодня</button>}>
+    <div className="week-nav">
+      <button className="icon circle" aria-label="Предыдущая неделя" disabled={addDays(strip[5].day, -step) < config.semesterStart}
+        onClick={() => change(addDays(day, -step))}><ChevronLeft /></button>
+      <label>{parity(day, config) === 'even' ? 'Чётная' : 'Нечётная'} неделя
+        <DatePicker label="Перейти к дате" day={day} caption={range} config={config} change={change} />
+      </label>
+      <button className="icon circle" aria-label="Следующая неделя" disabled={addDays(strip[0].day, step) > config.semesterEnd}
+        onClick={() => change(addDays(day, step))}><ChevronRight /></button>
+    </div>
+    <div className="week-list">
+      {strip.map(({ day, lessons }) => <section key={day}>
+        <button className="week-day" aria-expanded={expanded === day} disabled={!inTerm(day, config)}
+          onClick={() => setExpanded(expanded === day ? '' : day)}>
+          <DayHeading date={day} current={now.date} lessons={lessons} /><ChevronDown size={18} />
+        </button>
+        {expanded === day && <>
+          <Lessons lessons={lessons} details={details} time={day === now.date ? now.time : undefined} />
+          <button className="primary" onClick={() => jump(day)}>Открыть {dayLabel(day)}</button>
+        </>}
+      </section>)}
+    </div>
   </Sheet>
 }

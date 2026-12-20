@@ -52,37 +52,28 @@
 ## 2. Mobile-First Offline PWA + Telegram Mini App (`web/`, React 19 + Vite 6 + Strict TS + Tailwind v4)
 
 ### 2.1. Design System
-- **Visual Direction:** Calm editorial typography (Things / iA Writer feel). ZERO purple/indigo AI-SaaS glows, ZERO pill-badge soup, ZERO horizontal overflow at `390px`.
-- **Typography:** Max 2 font families (clean humanist sans + monospace for times, countdowns, pair indices, rooms) with mandatory `font-variant-numeric: tabular-nums` on every time/countdown/number.
-- **3-Plane Optical Elevation:** Plane `-1` (recessed search/filter wells), Plane `0` (matte chassis canvas), Plane `+1` (elevated active card / bottom nav / pressable buttons with subtle top catchlight + soft shadow; `115–220ms cubic-bezier(0.23, 1, 0.32, 1)`, `prefers-reduced-motion`).
-- **6 Curated Themes** (persisted in `localStorage`, updates `<meta name="theme-color">` + Telegram header color):
-  1. `paper` (**Бумага** — warm editorial off-white `#F7F5F0`, ink `#1B1917`, contrast `>= 12:1`)
-  2. `graphite` (**Графит** — matte dark charcoal `#16171A`, ink `#EDEBE6`)
-  3. `oled` (**OLED** — pure `#000000` background + `#111214` raised cards)
-  4. `indigo` (**Индиго** — cool slate paper with classic muted ink-indigo `#3B5B8C` accent, NOT neon purple)
-  5. `emerald` (**Изумруд** — serene matte neutral with muted botanical emerald `#1F6E5C` accent)
-  6. `terracotta` (**Терракота** — warm stone neutral with editorial terracotta `#B4533C` accent)
-- **Lesson Type Indicator:** Clean `3px` vertical left accent bar per lesson type (Lecture / Practice / Lab / KSR / Other).
-- **One-Handed Mobile Ergonomics:** Compact bottom bar (`Сегодня`, `Фильтры`, `Окна`, `Ещё`), `>= 44×44px` tap targets, swipeable day strip (Пн–Сб), smooth bottom sheets.
+- [DESIGN.md](../DESIGN.md) defines the single-column widget dashboard, grouped settings, sheets, typography and motion. Onest and all four font subsets ship with the offline shell.
+- The default is `graphite` with system appearance. `onyx`, `stone`, `twilight` and explicit light/dark modes persist locally and update both browser and Telegram colors.
+- The day selector and swipeable schedule share the same date. Quick actions sit below the schedule, not in a fixed navigation bar. Tap targets are at least `44×44px`.
 
 ### 2.2. Bulletproof Offline PWA + Telegram Mini App (`P1-7`)
 - **Workbox Strategy (`vite-plugin-pwa`):**
   - Precache static app shell (`**/*.{js,css,html,svg,png,woff2}`, `maximumFileSizeToCacheInBytes: 5 * 1024 * 1024`) — do NOT lock `data/version.json` or `data/schedule.json` behind stale cache-first precache!
   - Bundle initial `data/schedule.json` fallback in runtime cache (`NetworkFirst`, 3s timeout -> cache fallback) AND persist confirmed payload in `IndexedDB` (`src/lib/syncStore.ts`).
-  - Update check fetches `data/version.json?t=<ts>` (`cache: "no-store"`), compares `contentHash`; if changed, fetches `data/schedule.json?v=<contentHash>` + `data/diff.json?v=<contentHash>`, **verifies `schedule.contentHash === version.contentHash`** BEFORE committing to `IndexedDB`, and shows a discreet banner `"Расписание обновилось · Изменения (N)"`. Works 100% offline in airplane mode!
+  - Update check fetches `data/version.json?t=<ts>` (`cache: "no-store"`), compares `contentHash`; if changed, fetches `data/schedule.json?v=<contentHash>` + `data/diff.json?v=<contentHash>`, **verifies `schedule.contentHash === version.contentHash`** BEFORE committing to `IndexedDB`, and shows a discreet banner `"Расписание обновилось. Изменения (N)"`. Works 100% offline in airplane mode!
 - **Telegram Mini App Bridge (`src/lib/telegram.ts`):** Graceful detection of `window.Telegram?.WebApp` (`ready()`, `expand()`, `BackButton` wired to active sheets, light `HapticFeedback.selectionChanged()`, safe-area insets), clean zero-op in normal browser.
 
 ### 2.3. All 4 Owner-Approved v1 Capabilities
 1. **Живой экран «Сегодня / Сейчас»:**
-   - Live status banner (`Europe/Minsk` clock): active lesson progress bar (`«Идёт 2-я пара · осталось 18 мин»`) OR countdown to next lesson OR `"На сегодня пары закончились"`.
-   - Swipeable 6-day bar (`Пн–Сб`) with lesson count indicators, automatic current week parity computed strictly from `semesterConfig.evenWeekStart` (NEVER ISO week mod 2), parity switcher (`Все | Чёт | Нечёт`) + date context.
+   - The first widget shows progress during class, a countdown during breaks and the start time of the next class otherwise. All times use `Europe/Minsk`.
+   - Six-day strip (`Пн–Сб`) with real lesson counts, automatic current week parity computed strictly from `semesterConfig.evenWeekStart` (NEVER ISO week mod 2), settings switcher (`Авто | Нечётная | Чётная`) and a full week sheet.
    - Tap lesson card → detail bottom sheet (discipline, kind, tappable teachers, all groups/subgroups/streams, tappable room + building, date bounds/explicit dates, any parser ambiguity notice, `"Найти окно"` shortcut).
 2. **Избранные профили + Богатые мульти-фильтры + Шаринг ссылкой:**
    - Top instant search bar (teachers, disciplines, groups, rooms).
    - Multi-facet bottom sheet: **Курс (1–4)**, **Поток / Специальность**, **Группа + Подгруппа (А/Б)**, **Кафедра**, **Преподаватель**, **Предмет**, **Тип занятия**, **Корпус + Аудитория**, **Неделя**.
-   - Saved 1-tap profile chips (`«Мои пары»`, `«2к · 12А»`, `«Ауд. 436»`) persisted in `localStorage` with default home profile.
+   - Saved 1-tap profile chips (`«Мои пары»`, `«2 курс, 12А»`, `«Ауд. 436»`) persisted in `localStorage` with default home profile.
    - Clean shareable URL query state (`?t=...&c=2&g=12&sg=А&p=even` etc.) + 1-tap copy / `navigator.share`.
-3. **Поиск общих окон и свободных аудиторий (`«Окна»` tab, `P1-5`):**
+3. **Поиск общих окон и свободных аудиторий (`«Общие окна»`, `P1-5`):**
    - Pick `>= 2` targets (any combination of **Groups/Subgroups** AND **Teachers**) + mode:
      - **Регулярная неделя (`Обе недели` = strict intersection free in BOTH odd & even weeks | `Чётная` | `Нечётная`)**, OR
      - **Конкретная дата / неделя** (filters strictly by slot `bounds` + `explicitDates` + parity!).
@@ -103,4 +94,4 @@
 
 1. **Parser L1 (`pytest`):** tests standalone import (zero `bsu-cabinet` auth deps), course→semester mapping, duplicate-edition tie-break + warning, room/building parsing, stable ID & row-reorder zero-diff invariance, room/time change `changed[]` diff, canonical `contentHash` excluding `generatedAt`, ambiguity/conflict handling, and **live parse of all 4 real 2026–2027 FPMI Drive books** (`>= 900` canonical deduplicated slots, `<= 5` missing rooms, `>= 85` stream lectures, `0` crashes) writing `public/data/{schedule,version,diff}.json`.
 2. **Frontend L1 (`npm run typecheck && npm test && npm run build`):** Vitest tests for filter/URL round-trip, free-windows (subgroup + `Обе недели` intersection + `altTime` overlap + bounds/explicitDate + `phase:conflict`) & free-rooms, live Now/Next & `evenWeekStart` parity, RFC 5545 `.ics` (per-slot bounds clamping, UTC `UNTIL`, required `UID`/`DTSTAMP`/`DTEND`, 75-octet UTF-8 Cyrillic folding), and Workbox/syncStore hash-verified update without stale precache trap.
-3. **Visual & Browser Gate:** Headless Chromium script (`scripts/visual_audit.mjs`, `scripts/browser_gate.py`) captures PNGs at **`390×844` (mobile)** and **`1440×900` (desktop)** across `Сегодня`, `Фильтры`, `Окна`, and `Бумага / Графит / OLED` themes using the live 2026–2027 data, verifying `0` console errors, `0` page errors, `0px` horizontal overflow at `390px`, offline reload/search, and atomic version updates.
+3. **Visual & Browser Gate:** `node scripts/verify_widget_prod.mjs` runs Vite Preview with real schedule data, writes six PNGs (`390×844` at 2x and `1280×860` at 1x), and checks layout, gestures, palettes, Onest, profile and tool flows, offline reload/search, and browser errors. `scripts/browser_gate.py` and `scripts/visual_audit.mjs` additionally verify atomic version updates against an isolated publication.

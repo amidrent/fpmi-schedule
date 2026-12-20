@@ -14,7 +14,7 @@ export default defineConfig({
     injectManifest: shellManifest,
     manifest: {
       name: 'Расписание ФПМИ БГУ', short_name: 'ФПМИ', lang: 'ru', display: 'standalone',
-      theme_color: '#F7F5F0', background_color: '#F7F5F0', start_url: base, scope: base,
+      theme_color: '#EFEFF2', background_color: '#EFEFF2', start_url: base, scope: base,
       icons: [192, 512].map(n => ({ src: `${base}icon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png' })),
     },
   })],

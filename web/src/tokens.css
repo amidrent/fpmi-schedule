@@ -1,0 +1,149 @@
+:root {
+  --font-sans: 'Onest', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
+  --gutter: 16px;
+  --section-gap: 12px;
+  --card-pad: 22px;
+  --row-gap: 16px;
+  --squircle: 32px;
+  --tile: 26px;
+  --icon-well: 14px;
+  --pill: 9999px;
+  --ease: cubic-bezier(.23, 1, .32, 1);
+  --top: max(env(safe-area-inset-top, 0px), var(--tg-top, 0px));
+  --bottom: max(env(safe-area-inset-bottom, 0px), var(--tg-bottom, 0px));
+  --left: max(var(--gutter), env(safe-area-inset-left, 0px), var(--tg-left, 0px));
+  --right: max(var(--gutter), env(safe-area-inset-right, 0px), var(--tg-right, 0px));
+  --swatch-graphite: #242426;
+  --swatch-onyx: #000000;
+  --swatch-stone: #9BA1AE;
+  --swatch-twilight: #465180;
+  --status-lecture: #7BA4F7;
+  --status-lab: #A78BFA;
+  --status-practice: var(--status-live);
+  --status-break: #D99B3C;
+  --scrim: rgba(0, 0, 0, .52);
+  --track-edge: color-mix(in srgb, var(--ink-primary) 14%, transparent);
+  --soft-ink: color-mix(in srgb, var(--ink-secondary) 84%, var(--ink-primary));
+  --focus: var(--ink-primary);
+}
+
+:root[data-resolved='dark'] {
+  color-scheme: dark;
+  --ground: #0E0E0E;
+  --surface: #161618;
+  --surface-elevated: #242426;
+  --control-track: #1C1C1E;
+  --control-thumb: #323236;
+  --control-thumb-ink: #F4F4F6;
+  --ink-primary: #F2F2F4;
+  --ink-secondary: #94949A;
+  --ink-muted: #63636A;
+  --hairline: rgba(255,255,255,.07);
+  --status-live: #4CB98F;
+  --status-date-accent: #E5889B;
+  --floating: var(--surface-elevated);
+  --strip: var(--surface);
+  --ring-track: color-mix(in srgb, var(--ink-primary) 12%, transparent);
+  --shadow: none;
+  --thumb-shadow: none;
+}
+:root[data-resolved='light'] {
+  color-scheme: light;
+  --ground: #EFEFF2;
+  --surface: #FFFFFF;
+  --surface-elevated: #F2F3F5;
+  --control-track: #E6E7EB;
+  --control-thumb: #FFFFFF;
+  --control-thumb-ink: #141416;
+  --ink-primary: #141416;
+  --ink-secondary: #63656C;
+  --ink-muted: #8E9098;
+  --hairline: rgba(15,23,42,.07);
+  --status-live: #1B9668;
+  --status-date-accent: #C8556F;
+  --floating: var(--surface);
+  --strip: var(--control-track);
+  --ring-track: var(--control-track);
+  --shadow: 0 2px 10px rgba(15,23,42,.04);
+  --thumb-shadow: 0 1px 3px rgba(15,23,42,.08);
+}
+:root[data-palette='onyx'][data-resolved='dark'] {
+  --ground: #000000;
+  --surface: #111113;
+  --surface-elevated: #1D1D20;
+  --control-track: #141416;
+  --control-thumb: #2E2E33;
+  --control-thumb-ink: #FFFFFF;
+  --ink-primary: #F5F5F7;
+  --ink-secondary: #909098;
+  --ink-muted: #606068;
+  --hairline: rgba(255,255,255,.09);
+}
+:root[data-palette='onyx'][data-resolved='light'] {
+  --ground: #FFFFFF;
+  --surface: #F5F5F7;
+  --surface-elevated: #ECECEF;
+  --control-track: #EAEAEF;
+  --control-thumb: #141416;
+  --control-thumb-ink: #FFFFFF;
+  --ink-primary: #0E0E10;
+  --ink-secondary: #5E6068;
+  --ink-muted: #8C8E96;
+  --hairline: rgba(0,0,0,.08);
+}
+:root[data-palette='stone'][data-resolved='dark'] {
+  --ground: #17191D;
+  --surface: #21242A;
+  --surface-elevated: #2D313A;
+  --control-track: #1B1E23;
+  --control-thumb: #3B404B;
+  --control-thumb-ink: #F4F5F7;
+  --ink-primary: #EFF1F5;
+  --ink-secondary: #9BA1AE;
+  --ink-muted: #6E7482;
+  --hairline: rgba(255,255,255,.07);
+}
+:root[data-palette='stone'][data-resolved='light'] {
+  --ground: #E6E8EC;
+  --surface: #F7F8FA;
+  --surface-elevated: #ECEEF2;
+  --control-track: #DFE2E8;
+  --control-thumb: #FFFFFF;
+  --control-thumb-ink: #181A1F;
+  --ink-primary: #181A1F;
+  --ink-secondary: #5D6270;
+  --ink-muted: #898F9E;
+  --hairline: rgba(15,23,42,.08);
+}
+:root[data-palette='twilight'][data-resolved='dark'] {
+  --ground: #202D5E;
+  --surface: #37416E;
+  --surface-elevated: #465180;
+  --control-track: #2D3762;
+  --control-thumb: #4E5A8A;
+  --control-thumb-ink: #FFFFFF;
+  --ink-primary: #F5F7FC;
+  --ink-secondary: #B8C2DC;
+  --ink-muted: #8D99BC;
+  --hairline: rgba(255,255,255,.11);
+}
+:root[data-palette='twilight'][data-resolved='light'] {
+  --ground: #E8EDF7;
+  --surface: #F7F9FE;
+  --surface-elevated: #E1E8F6;
+  --control-track: #DCE3F2;
+  --control-thumb: #FFFFFF;
+  --control-thumb-ink: #1F2B54;
+  --ink-primary: #1B254B;
+  --ink-secondary: #566388;
+  --ink-muted: #838FAD;
+  --hairline: rgba(31,43,84,.09);
+}
+
+@media (prefers-contrast: more) {
+  :root[data-palette][data-resolved] {
+    --ink-secondary: var(--ink-primary);
+    --hairline: var(--ink-muted);
+    --track-edge: var(--ink-muted);
+  }
+}

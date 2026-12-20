@@ -7,7 +7,7 @@ export const groupTarget = (key: string): Target => `g:${key}`
 export const teacherTarget = (name: string): Target => `t:${name}`
 export function groupLabel(key: string) {
   const [course, group, sub = ''] = key.split('-')
-  return `${course} курс · ${group}${sub}`
+  return `${course} курс, ${group}${sub}`
 }
 export const targetLabel = (t: Target) => t.startsWith('g:') ? groupLabel(t.slice(2)) : t.slice(2)
 export function targets(data: Schedule): Target[] {

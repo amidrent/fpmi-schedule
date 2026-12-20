@@ -1,190 +1,174 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Bookmark, CalendarDays, CircleEllipsis, Clock3, Contrast, Plus, Share2, SlidersHorizontal, WifiOff } from 'lucide-react'
-import { DiffSheet, ExportSheet, More, Themes, type Extra } from './Extras'
-import { FilterSheet, ProfilesSheet } from './Filters'
-import { LessonSheet, Live, Today } from './Today'
-import { suggestedTargets, Windows } from './Windows'
-import { blank, countFilters, decode, encode, filterTitle, initialProfile, matches, type Filters, type Profile } from './lib/filters'
-import type { Slot, Snapshot, Week } from './lib/model'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { WifiOff } from 'lucide-react'
+import { AboutSheet, DiffSheet, ExportSheet } from './Extras'
+import { FilterSheet } from './Filters'
+import { LessonSheet, SearchSheet } from './Lookup'
+import { ProfilePicker, SavedProfiles } from './Profiles'
+import { Settings, TimeSheet, type Panel } from './Settings'
+import { Today, WeekSheet } from './Today'
+import { Rooms, suggestedTargets, Windows } from './Windows'
+import { clockFor, handoff, timeModes, type TimeMode } from './lib/agenda'
+import { decode, encode, initialProfile, matches, type Filters, type Profile } from './lib/filters'
+import type { Slot, Snapshot } from './lib/model'
+import { cleanName, filterStats, profileKey, profileLabel, subjectsFor, validFilters, validProfiles, type Density } from './lib/profiles'
 import { backHandler, haptic } from './lib/telegram'
-import { applyTheme, load, save, savedTheme, type Theme } from './lib/themes'
-import { focusDate, minskNow, parity, validDate } from './lib/time'
+import { applyTheme, load, readAppearance, save, type Appearance } from './lib/themes'
+import { focusDate, onDay, parity, validDate } from './lib/time'
 import type { Target } from './lib/windows'
-import { SearchField, Sheet } from './ui'
+import { syncDate } from './ui'
 import { useSchedule } from './useSchedule'
 
-type Panel = Extra | 'filters' | 'lesson' | 'share'
-type View = 'today' | 'windows'
-const nav = [
-  ['today', 'Сегодня', CalendarDays], ['filters', 'Фильтры', SlidersHorizontal],
-  ['windows', 'Окна', Clock3], ['more', 'Ещё', CircleEllipsis],
-] as const
-const currentUrl = (filters: Filters, date: string) => {
+function shareUrl(filters: Filters, date: string) {
   const url = new URL(location.pathname, location.origin)
   url.search = encode(filters)
   url.searchParams.set('day', date)
   return url
 }
 
-export function App() {
+function readProfiles() {
+  const profiles = load('profiles', [initialProfile])
+  return validProfiles(profiles) ? profiles.map(p => ({ ...p, name: cleanName(p.name) })) : [initialProfile]
+}
+function initialFilters(profiles: Profile[], home: string) {
+  const shared = decode(location.search)
+  if (new URLSearchParams(location.search).has('day') || encode(shared)) return shared
+  const saved = profiles.find(p => profileKey(p.filters) === home)
+  if (saved) return saved.filters
+  const active = load('active', initialProfile.filters)
+  return validFilters(active) ? active : initialProfile.filters
+}
+
+export function App({ telegram = false }: { telegram?: boolean }) {
   const sync = useSchedule()
-  if (sync.snapshot) return <Timetable snapshot={sync.snapshot} stale={sync.failed} updated={sync.updated} acknowledge={sync.acknowledge} />
+  if (sync.snapshot) return <Timetable snapshot={sync.snapshot} stale={sync.failed} updated={sync.updated}
+    acknowledge={sync.acknowledge} telegram={telegram} />
   return <main className="startup" role="status">
-    <img src={`${import.meta.env.BASE_URL}mark.svg`} width={48} height={48} alt="" />
-    <h2>Расписание ФПМИ</h2>
-    {sync.failed ? <><p>Не удалось получить проверенную версию расписания. Для первой загрузки нужен интернет.</p>
+    <img src={`${import.meta.env.BASE_URL}mark.svg`} width={56} height={56} alt="" />
+    <h1>Расписание ФПМИ</h1>
+    {sync.failed ? <><p>Не удалось проверить расписание. Для первой загрузки нужен интернет.</p>
       <button className="primary" onClick={() => location.reload()}>Попробовать снова</button></> : <p>Загружаем расписание…</p>}
   </main>
 }
 
-function Timetable({ snapshot, stale, updated, acknowledge }: {
-  snapshot: Snapshot; stale: boolean; updated: boolean; acknowledge: () => void
+function Timetable({ snapshot, stale, updated, acknowledge, telegram }: {
+  snapshot: Snapshot; stale: boolean; updated: boolean; acknowledge: () => void; telegram: boolean
 }) {
   const data = snapshot.schedule, config = data.semesterConfig
-  const [now, setNow] = useState(() => minskNow())
-  const [theme, setTheme] = useState(savedTheme)
-  const [profiles, setProfiles] = useState(() => load<Profile[]>('profiles', [initialProfile]))
-  const [home, setHome] = useState(() => load('home', initialProfile.name))
-  const [filters, setFilters] = useState<Filters>(() => {
-    const params = new URLSearchParams(location.search)
-    const shared = decode(location.search)
-    if (params.has('day') || encode(shared)) return shared
-    return profiles.find(p => p.name === home)?.filters ?? blank()
+  const [appearance, setAppearance] = useState(readAppearance)
+  const [density, setDensity] = useState<Density>(() => load<string>('density', '') === 'compact' ? 'compact' : 'standard')
+  const [profiles, setProfiles] = useState(readProfiles)
+  const [home, setHome] = useState(() => {
+    const oldHome = cleanName(String(load('home', '')))
+    const legacy = profiles.find(p => p.name === oldHome)
+    return load('homeKey', legacy ? profileKey(legacy.filters) : '')
   })
+  const [filters, setFilters] = useState(() => initialFilters(profiles, home))
+  const [time, setTime] = useState<TimeMode>(() => {
+    const demo = new URLSearchParams(location.search).get('demo')
+    return timeModes.find(([key]) => key === demo)?.[0] ?? 'real'
+  })
+  const [now, setNow] = useState(() => clockFor(time, data))
   const [date, setDate] = useState(() => {
     const requested = new URLSearchParams(location.search).get('day')
     return focusDate(validDate(requested) ? requested : now.date, config, filters.p)
   })
-  const [panel, open] = useState<Panel>()
-  const [view, setView] = useState<View>('today')
+  const [settings, setSettings] = useState(false)
+  const [panel, setPanel] = useState<Panel>()
   const [lesson, setLesson] = useState<Slot>()
   const [participants, setParticipants] = useState<Target[]>()
   const [toSave, setToSave] = useState<Filters>()
-  const [notice, setNotice] = useState('')
+  const [offlineReady, setOfflineReady] = useState(false)
   const slots = useMemo(() => data.slots.filter(s => matches(s, filters)), [data, filters])
-  const encoded = encode(filters)
-  const selectedProfile = profiles.find(p => encode(p.filters) === encoded)
-  const close = useCallback(() => { open(undefined); setToSave(undefined) }, [])
-  const back = useCallback(() => { setView('today'); window.scrollTo(0, 0) }, [])
+  const stats = useMemo(() => filterStats(filters, subjectsFor(data, filters)), [data, filters])
+  const hasDialog = !!(settings || panel || lesson)
+
+  useLayoutEffect(() => {
+    const media = matchMedia('(prefers-color-scheme: dark)')
+    const update = () => applyTheme(appearance)
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [appearance])
   useEffect(() => {
-    if (panel || view !== 'windows') return backHandler(panel ? close : undefined)
-  }, [panel, view, close])
+    if (navigator.serviceWorker) void navigator.serviceWorker.ready.then(() => setOfflineReady(true))
+  }, [])
+  useEffect(() => backHandler(hasDialog ? () => {
+    // Includes a nested participant picker or room list opened from common windows.
+    const top = Array.from(document.querySelectorAll('dialog[open]')).at(-1)
+    top?.dispatchEvent(new Event('cancel', { cancelable: true }))
+  } : undefined), [hasDialog, telegram])
   useEffect(() => {
+    if (time !== 'real') return
     const refresh = () => {
-      const next = minskNow()
+      const next = clockFor('real', data)
       if (next.date !== now.date && date === focusDate(now.date, config, filters.p)) setDate(focusDate(next.date, config, filters.p))
-      setNow(next)
+      if (next.time !== now.time || next.date !== now.date) setNow(next)
     }
-    const timer = setInterval(refresh, 15_000)
+    const timer = setInterval(refresh, 10_000)
     document.addEventListener('visibilitychange', refresh)
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', refresh) }
-  }, [now.date, config, date, filters.p])
+  }, [data, now, time, config, date, filters.p])
   useEffect(() => {
-    const url = currentUrl(filters, date)
+    const url = shareUrl(filters, date)
+    const params = new URLSearchParams(location.search)
+    if (time !== 'real') url.searchParams.set('demo', time)
+    if (params.has('palette')) url.searchParams.set('palette', appearance.palette)
+    if (params.has('mode')) url.searchParams.set('mode', appearance.mode)
     url.hash = location.hash
     history.replaceState(null, '', url)
-  }, [filters, date])
-  useEffect(() => {
-    if (!notice) return
-    const timer = setTimeout(() => setNotice(''), 2600)
-    return () => clearTimeout(timer)
-  }, [notice])
+  }, [filters, date, time, appearance])
 
+  function changeTime(value: TimeMode) {
+    const next = clockFor(value, data)
+    setTime(value); setNow(next); setDate(focusDate(next.date, config, filters.p))
+  }
+  function changeAppearance(next: Appearance) {
+    setAppearance(next); save('palette', next.palette); save('mode', next.mode); haptic()
+  }
   function select(day: string) {
     const chosen = focusDate(day, config)
-    if (filters.p !== 'all' && filters.p !== parity(chosen, config)) setFilters({ ...filters, p: 'all' })
+    if (filters.p !== 'all' && filters.p !== parity(chosen, config)) update({ ...filters, p: 'all' })
     setDate(chosen)
   }
-  function today() { close(); back(); select(now.date) }
+  function update(f: Filters) {
+    setFilters(f); save('active', f); setParticipants(undefined)
+    const anchored = date === focusDate(now.date, config, filters.p)
+    setDate(focusDate(anchored ? now.date : date, config, f.p))
+  }
+  function close() { setPanel(undefined); setToSave(undefined) }
   function choose(f: Filters) {
-    setFilters(f)
-    setParticipants(undefined)
-    setDate(focusDate(date, config, f.p))
-    close(); back()
+    update(f); close(); setLesson(undefined); setSettings(false)
+    window.scrollTo(0, 0)
   }
-  function setWeek(p: Week) { setFilters({ ...filters, p }); setDate(focusDate(date, config, p)) }
-  function windows(from?: Slot) {
-    if (from || !participants) setParticipants(suggestedTargets(data, filters, from))
-    close(); setView('windows'); window.scrollTo(0, 0)
+  function open(panel: Panel) {
+    if (panel === 'windows' && !participants) setParticipants(suggestedTargets(data, filters))
+    if (panel === 'diff') acknowledge()
+    setPanel(panel)
   }
-  async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(currentUrl(filters, date).href)
-      setNotice('Ссылка скопирована')
-      close()
-    } catch { open('share') }
-  }
-  async function share() {
-    if (!navigator.share) return copyLink()
-    try {
-      await navigator.share({ title: 'Расписание ФПМИ БГУ', url: currentUrl(filters, date).href })
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) await copyLink()
-    }
-  }
-  function changeTheme(t: Theme) { applyTheme(t); setTheme(t); save('theme', t); haptic() }
-  const number = countFilters(filters)
-  return <div className="app">
-    <header className="masthead flex items-center justify-between gap-2">
-      <button className="brand flex items-center gap-2" onClick={today}>
-        <img src={`${import.meta.env.BASE_URL}mark.svg`} width={29} height={29} alt="" />ФПМИ БГУ
-      </button>
-      <div className="flex items-center">
-        <span className="clock mono" title="Время Минска">{now.time}</span>
-        <button className="icon" aria-label="Поделиться" onClick={share}><Share2 size={20} /></button>
-        <button className="icon" aria-label="Оформление" onClick={() => open('themes')}><Contrast size={21} /></button>
-      </div>
-    </header>
-    {stale && <p className="notice flex items-center gap-2" role="status"><WifiOff size={17} />Сохранённая версия · {data.generatedAt.slice(0, 10)}</p>}
-    {updated && <button className="notice link" onClick={() => { acknowledge(); open('diff') }}>
-      Расписание обновилось · Изменения ({snapshot.version.diffCount})</button>}
-    <div className="layout">
-      <aside className={view === 'windows' ? 'window-aside' : ''}>
-        <div className="desktop-heading"><h1>Расписание</h1><p className="muted">{config.term === 'autumn' ? 'Осенний' : 'Весенний'} семестр · {config.year.replace('-', '–')}</p></div>
-        <SearchField label="Предмет, группа, преподаватель…" value={filters.q} change={q => { setFilters({ ...filters, q }); setView('today') }}>
-          <button className="icon search-filter" aria-label="Настроить фильтры" onClick={() => open('filters')}>
-            <SlidersHorizontal size={18} />{!!number && <span />}
-          </button>
-        </SearchField>
-        <div className="profiles flex items-center">
-          <div className="rail flex items-center" aria-label="Профили">
-            {profiles.map(p => <button key={p.name} aria-pressed={p === selectedProfile} onClick={() => choose(p.filters)}>
-              {p.name === home && <Bookmark size={15} />}{p.name}</button>)}
-            <button aria-pressed={!encoded && !selectedProfile} onClick={() => choose(blank())}>Весь факультет</button>
-          </div>
-          <button className="icon" aria-label="Сохранить профиль" onClick={() => open('profiles')}><Plus size={20} /></button>
-        </div>
-        {!!number && !selectedProfile && <button className="filter-summary link" onClick={() => open('filters')}>{filterTitle(filters)} · {number}</button>}
-        <Live data={data} slots={slots} now={now} jump={today} />
-        <div className="desktop-footer">ФПМИ БГУ · Время Минска<br/><button className="link" onClick={() => open('diff')}>Источники и изменения</button></div>
-      </aside>
-      <main>
-        {view === 'today' ? <Today data={data} slots={slots} date={date} select={select} week={filters.p} setWeek={setWeek}
-          now={now} open={s => { setLesson(s); open('lesson') }} filters={() => open('filters')} /> :
-          <Windows selected={participants ?? []} setSelected={setParticipants} data={data} date={date} back={back} blocked={!!panel} />}
-      </main>
-    </div>
-    <nav className="navigation raised" aria-label="Разделы">
-      {nav.map(([id, label, Icon]) => <button key={id} aria-current={id === view ? 'page' : undefined} onClick={() => {
-        haptic()
-        if (id === 'today') today()
-        else if (id === 'windows') windows()
-        else open(id)
-      }}><Icon size={22} /><span>{label}</span></button>)}
-    </nav>
-    {notice && <div role="status" className="toast raised">{notice}</div>}
-    {panel === 'lesson' && lesson && <LessonSheet slot={lesson} data={data} choose={choose} windows={() => windows(lesson)} close={close} />}
-    {panel === 'filters' && <FilterSheet data={data} filters={filters} apply={choose} store={f => { setToSave(f); open('profiles') }} close={close} />}
-    {panel === 'profiles' && <ProfilesSheet profiles={profiles} filters={toSave ?? filters} home={home} choose={choose} close={close}
-      update={(items, name) => { setProfiles(items); setHome(name); save('profiles', items); save('home', name) }} />}
-    {panel === 'more' && <More show={open} share={share} close={close} theme={theme} />}
-    {panel === 'calendar' && <ExportSheet data={data} slots={slots} filters={filters} close={close} />}
-    {panel === 'themes' && <Themes value={theme} change={changeTheme} close={close} />}
-    {panel === 'diff' && <DiffSheet snapshot={snapshot} filters={filters} close={close} />}
-    {panel === 'share' && <Sheet title="Ссылка на расписание" close={close}>
-      <p className="note">Если браузер запрещает копирование, выделите ссылку вручную.</p>
-      <input className="well w-full" aria-label="Ссылка" readOnly value={currentUrl(filters, date).href} onFocus={e => e.target.select()} />
-      <button className="primary w-full mt-3" onClick={copyLink}>Скопировать ссылку</button>
-    </Sheet>}
+  const agenda = { data, slots, date, select, week: filters.p, now, details: setLesson }
+  const today = lesson && !panel && date === now.date ? onDay(slots, date, config) : []
+  return <div className="shell" data-density={density}>
+    {stale && <p className="notice" role="status"><WifiOff size={17} />Сохранённая версия от {syncDate(data.generatedAt)}</p>}
+    {updated && <button className="notice" onClick={() => open('diff')}>Расписание обновилось. Изменения ({snapshot.version.diffCount})</button>}
+    <Today {...agenda} profile={profileLabel(filters)} count={stats.count} offlineReady={offlineReady}
+      settings={() => setSettings(true)} open={open} />
+    {settings && <Settings {...{ data, filters, profiles, update, appearance, density, time, open }} hidden={stats.hidden}
+      setAppearance={changeAppearance} setDensity={v => { setDensity(v); save('density', v) }} close={() => setSettings(false)} />}
+    {panel === 'week' && <WeekSheet {...agenda} close={close} />}
+    {panel === 'search' && <SearchSheet data={data} details={setLesson} choose={choose} close={close} />}
+    {panel === 'profile' && <ProfilePicker {...{ data, filters, profiles, choose, close }} saved={() => open('saved')} />}
+    {panel === 'saved' && <SavedProfiles {...{ profiles, home, choose, close }} filters={toSave ?? filters}
+      update={(items, key) => { setProfiles(items); setHome(key); save('profiles', items); save('homeKey', key) }} />}
+    {panel === 'filters' && <FilterSheet data={data} filters={filters} apply={choose}
+      store={f => { setToSave(f); open('saved') }} close={close} />}
+    {panel === 'calendar' && <ExportSheet {...{ data, slots, filters, close }} />}
+    {panel === 'diff' && <DiffSheet {...{ snapshot, filters, close }} />}
+    {panel === 'time' && <TimeSheet time={time} change={changeTime} close={close} />}
+    {panel === 'about' && <AboutSheet data={data} url={shareUrl(filters, date).href} close={close} />}
+    {panel === 'rooms' && <Rooms {...{ data, date, now, close }} />}
+    {panel === 'windows' && <Windows {...{ data, date, now, close }} selected={participants ?? []} setSelected={setParticipants} />}
+    {lesson && <LessonSheet data={data} slot={lesson} choose={choose} close={() => setLesson(undefined)}
+      hint={today.includes(lesson) ? handoff(lesson, today) : undefined}
+      windows={() => { setParticipants(suggestedTargets(data, filters, lesson)); setLesson(undefined); setPanel('windows') }} />}
   </div>
 }

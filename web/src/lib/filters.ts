@@ -6,7 +6,7 @@ export type Facet = typeof facetKeys[number]
 export type Filters = Record<Facet, string[]> & { p: Week; q: string }
 export interface Profile { name: string; filters: Filters }
 export const blank = (): Filters => ({ c: [], s: [], g: [], sg: [], d: [], t: [], a: [], k: [], b: [], r: [], p: 'all', q: '' })
-export const initialProfile: Profile = { name: '1 курс · 12А', filters: { ...blank(), c: ['1'], g: ['12'], sg: ['А'] } }
+export const initialProfile: Profile = { name: '1 курс, 12А', filters: { ...blank(), c: ['1'], g: ['12'], sg: ['А'] } }
 export const textKey = (s: string) => s.toLowerCase().replaceAll('ё', 'е').replace(/[.\s-]+/g, '')
 export function encode(filters: Filters) {
   const params = new URLSearchParams()
@@ -59,6 +59,6 @@ export function filterTitle(f: Filters) {
   if (f.a.length) return f.a.join(', ')
   const group = f.g.length ? `${f.g.join(', ')}${f.sg.join('/')}` : f.sg.length ? `Подгруппа ${f.sg.join('/')}` : ''
   const label = [f.c.length && `${f.c.join(', ')} курс`, group,
-    ...f.s, ...f.d, ...f.b, ...f.k.map(k => kinds[k as keyof typeof kinds] ?? k)].filter(Boolean).join(' · ')
+    ...f.s, ...f.d, ...f.b, ...f.k.map(k => kinds[k as keyof typeof kinds] ?? k)].filter(Boolean).join(', ')
   return label || 'Весь факультет'
 }
