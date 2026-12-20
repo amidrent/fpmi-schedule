@@ -101,7 +101,7 @@ describe('optional APK update', () => {
     await expect(checkApkUpdate()).resolves.toBeUndefined()
   })
 
-  it.each(['0.0.2', '0.0.1', '0.0.0', '1.2', '2.01.0', '2.0.0-beta', 2])('ignores version %s', async version => {
+  it.each(['0.0.3', '0.0.2', '0.0.1', '0.0.0', '1.2', '2.01.0', '2.0.0-beta', 2])('ignores version %s', async version => {
     vi.stubGlobal('fetch', async () => Response.json({ ...update, version }))
     expect(await checkApkUpdate()).toBeUndefined()
   })

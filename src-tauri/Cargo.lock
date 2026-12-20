@@ -958,7 +958,7 @@ dependencies = [
 
 [[package]]
 name = "fpmi-schedule"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "tauri",
  "tauri-build",
