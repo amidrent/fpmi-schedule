@@ -1,0 +1,10 @@
+parser/.venv/
+parser/.cache/
+__pycache__/
+.pytest_cache/
+web/node_modules/
+web/dist/
+web/dev-dist/
+*.tsbuildinfo
+.sdlc-evidence/
+.env*

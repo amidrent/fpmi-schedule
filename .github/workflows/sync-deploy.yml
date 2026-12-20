@@ -1,0 +1,90 @@
+name: Sync FPMI schedule and deploy Pages
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: fpmi-pages-main
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: parser/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install parser
+        run: python3 -m pip install -r parser/requirements.txt
+      - name: Sync against the last committed faculty snapshot
+        id: sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          hash() {
+            python3 -c 'import json, pathlib; p = pathlib.Path("web/public/data/schedule.json"); print(json.loads(p.read_text())["contentHash"] if p.exists() else "")'
+          }
+          before=$(hash)
+          python3 parser/sync.py
+          after=$(hash)
+          test -n "$after"
+          if [[ "$before" == "$after" ]]; then
+            # Do not replace the last meaningful diff with a timestamp-only refresh.
+            git restore -- web/public/data/{schedule,version,diff}.json
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/configure-pages@v5
+        id: pages
+      - name: Build static app under the Pages base path
+        working-directory: web
+        env:
+          VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+      - name: Persist the new diff baseline
+        if: steps.sync.outputs.changed == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- web/public/data/{schedule,version,diff}.json
+          git commit -m 'Sync public FPMI schedule'
+          git push origin HEAD:main
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
