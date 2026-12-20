@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { Bookmark, BookmarkPlus, Check, House, Trash2 } from 'lucide-react'
+import { Bookmark, BookmarkPlus, Check, ChevronRight, House, Trash2 } from 'lucide-react'
 import { blank, textKey, type Filters, type Profile } from './lib/filters'
 import type { Schedule } from './lib/model'
 import { groupProfile, pin, profileKey, profileLabel, subgroups, teacherProfile } from './lib/profiles'
-import { Choice, Row, SearchField, Segments, Sheet } from './ui'
+import { Row, SearchField, Segments, Sheet } from './ui'
 
 interface ProfileProps {
   filters: Filters
@@ -43,8 +43,11 @@ export function ProfilePicker({ data, filters, profiles, choose, saved, close, f
     </> : <>
       <h3>Преподаватель</h3>
       <SearchField label="Фамилия или инициалы" value={query} change={search} />
-      <div className="choice-list">{teachers.map(t => <Choice key={t} selected={filters.t.includes(t)}
-        select={() => choose(teacherProfile(t))}>{t}</Choice>)}</div>
+      <div className="choice-list teacher-list">{teachers.map(t => {
+        const selected = filters.t.includes(t)
+        return <Row key={t} click={() => choose(teacherProfile(t))}
+          trailing={selected ? <Check size={18} /> : <ChevronRight size={17} />}>{t}</Row>
+      })}</div>
       {!teachers.length && <p className="note">Преподаватель не найден</p>}
     </>}
     <Row click={() => choose(blank())}>Весь факультет</Row>
