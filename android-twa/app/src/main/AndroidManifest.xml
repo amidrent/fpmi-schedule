@@ -36,18 +36,18 @@
             <meta-data android:name="android.support.customtabs.trusted.FALLBACK_STRATEGY"
                 android:value="customtabs" />
             <meta-data android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR"
-                android:resource="@color/graphite" />
+                android:resource="@color/ground_light" />
             <meta-data android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR_DARK"
-                android:resource="@color/graphite" />
+                android:resource="@color/ground_dark" />
             <meta-data android:name="android.support.customtabs.trusted.NAVIGATION_BAR_COLOR"
-                android:resource="@color/graphite" />
+                android:resource="@color/ground_light" />
             <meta-data android:name="android.support.customtabs.trusted.NAVIGATION_BAR_COLOR_DARK"
-                android:resource="@color/graphite" />
+                android:resource="@color/ground_dark" />
             <!-- The 'androix' spelling is part of androidbrowserhelper 2.8.0's metadata keys. -->
             <meta-data android:name="androix.browser.trusted.NAVIGATION_BAR_DIVIDER_COLOR"
-                android:resource="@color/graphite" />
+                android:resource="@android:color/transparent" />
             <meta-data android:name="androix.browser.trusted.NAVIGATION_BAR_DIVIDER_COLOR_DARK"
-                android:resource="@color/graphite" />
+                android:resource="@android:color/transparent" />
             <meta-data android:name="android.support.customtabs.trusted.SPLASH_IMAGE_DRAWABLE"
                 android:resource="@mipmap/ic_launcher_foreground" />
             <meta-data android:name="android.support.customtabs.trusted.SPLASH_SCREEN_BACKGROUND_COLOR"

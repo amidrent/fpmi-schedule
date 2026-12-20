@@ -111,7 +111,11 @@ async function measure(page, settings = false) {
       fold: el('.actions').getBoundingClientRect().top, total: el('.day-strip').children.length }
   }, settings)
   console.log(`${settings ? 'Settings' : 'Dashboard'}: ${JSON.stringify(metrics)}`)
-  assert.ok(metrics.scroll >= 1.55 * 844 && metrics.scroll < 2.1 * 844, 'Expected a naturally scrollable layout')
+  assert.ok(metrics.scroll >= 1.45 * 844 && metrics.scroll < 2.1 * 844, 'Expected a naturally scrollable layout')
+  if (!settings) {
+    assert.equal(await page.locator('.shell > footer').count(), 0, 'Main dashboard should not render a footer')
+    assert.doesNotMatch(await page.locator('.shell').innerText(), /Офлайн готов|Обновлено \d/u)
+  }
   if (settings) {
     assert.equal(metrics.track, 48); assert.equal(metrics.pitch, 118)
     assert.ok(metrics.row >= 70 && metrics.row <= 74); assert.equal(metrics.well, 46); assert.equal(metrics.label, 16.5)

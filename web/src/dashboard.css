@@ -106,7 +106,6 @@
 .window-icon { position: relative; width: 28px; height: 26px; }
 .window-icon .lucide:last-child { position: absolute; bottom: -1px; right: -1px; background: var(--surface); border-radius: 50%; }
 .badge { position: absolute; right: 12px; top: 10px; font-size: .75rem; min-width: 20px; padding: 2px 5px; border-radius: var(--pill); background: var(--surface-elevated); }
-.shell > footer { display: grid; gap: 6px; padding: 14px 0 28px; color: var(--ink-secondary); text-align: center; font-size: .875rem; font-weight: 400; }
 [data-density='compact'] .lesson { min-height: 60px; padding-block: 10px; font-size: .9375rem; }
 [data-density='compact'] .lesson small { font-size: .8125rem; margin-top: 2px; }
 @media (max-width: 374px) {

@@ -79,7 +79,6 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
   const [layers, setLayers] = useState<Layer[]>([])
   const [participants, setParticipants] = useState<Target[]>()
   const [toSave, setToSave] = useState<Filters>()
-  const [offlineReady, setOfflineReady] = useState(tauri)
   const slots = useMemo(() => data.slots.filter(s => matches(s, filters)), [data, filters])
   const stats = useMemo(() => filterStats(filters, subjectsFor(data, filters)), [data, filters])
   const hasDialog = !!(settings || panel || layers.length)
@@ -91,9 +90,6 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
     media.addEventListener('change', update)
     return () => media.removeEventListener('change', update)
   }, [appearance])
-  useEffect(() => {
-    if (!tauri && navigator.serviceWorker) void navigator.serviceWorker.ready.then(() => setOfflineReady(true))
-  }, [])
   useEffect(() => backHandler(hasDialog ? () => {
     // Includes a nested participant picker or room list opened from common windows.
     const top = Array.from(document.querySelectorAll('dialog[open]')).at(-1)
@@ -164,7 +160,7 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
       Доступна новая версия {appUpdated.version}. Скачать
     </a>}
     {updated && <button className="notice" onClick={() => open('diff')}>Расписание обновилось. Изменения ({snapshot.version.diffCount})</button>}
-    <Today {...agenda} profile={profileLabel(filters)} count={stats.count} offlineReady={offlineReady}
+    <Today {...agenda} profile={profileLabel(filters)} count={stats.count}
       settings={() => setSettings(true)} open={open} />
     {settings && <Settings {...{ data, filters, profiles, update, appearance, density, time, open }} hidden={stats.hidden}
       setAppearance={changeAppearance} setDensity={v => { setDensity(v); save('density', v) }} close={() => setSettings(false)} />}

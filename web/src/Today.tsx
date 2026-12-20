@@ -8,7 +8,7 @@ import { profileLabel } from './lib/profiles'
 import { haptic } from './lib/telegram'
 import { addDays, dayLabel, days, effective, focusDate, inTerm, knownTime, longDays, monday, onDay, parity, validDate, weekday } from './lib/time'
 import type { Panel } from './Settings'
-import { DatePicker, Sheet, syncDate } from './ui'
+import { DatePicker, Sheet } from './ui'
 import { Widgets } from './Widgets'
 
 interface AgendaProps {
@@ -124,8 +124,8 @@ function useDaySwipe(move: (direction: number) => void) {
   }
 }
 
-export function Today({ data, slots, date, week, now, select, details, open, settings, profile, count, offlineReady }: AgendaProps & {
-  open: (panel: Panel) => void; settings: () => void; profile: string; count: number; offlineReady: boolean
+export function Today({ data, slots, date, week, now, select, details, open, settings, profile, count }: AgendaProps & {
+  open: (panel: Panel) => void; settings: () => void; profile: string; count: number
 }) {
   const strip = useDays(data, slots, date)
   const lessons = strip[weekday(date) - 1]?.lessons ?? []
@@ -168,7 +168,6 @@ export function Today({ data, slots, date, week, now, select, details, open, set
         </button>
       </div>
     </main>
-    <footer><span>Обновлено {syncDate(data.generatedAt)}</span>{offlineReady && <span>Офлайн готов</span>}</footer>
   </>
 }
 

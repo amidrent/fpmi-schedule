@@ -53,7 +53,7 @@ input::placeholder { color: var(--ink-secondary); }
 }
 .shell {
   width: 100%; max-width: 500px; min-height: 100dvh; margin-inline: auto;
-  padding: var(--top) var(--right) var(--bottom) var(--left);
+  padding: var(--top) var(--right) max(20px, var(--bottom)) var(--left);
 }
 .surface { background-color: var(--surface); border-radius: var(--squircle); box-shadow: var(--shadow); }
 .icon { display: inline-grid; place-items: center; flex: none; border-radius: 50%; }
