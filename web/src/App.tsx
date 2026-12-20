@@ -60,7 +60,8 @@ function Timetable({ snapshot, stale, updated, acknowledge, telegram }: {
   const [home, setHome] = useState(() => {
     const oldHome = cleanName(String(load('home', '')))
     const legacy = profiles.find(p => p.name === oldHome)
-    return load('homeKey', legacy ? profileKey(legacy.filters) : '')
+    const raw = load<unknown>('homeKey', legacy ? profileKey(legacy.filters) : '')
+    return typeof raw === 'string' ? raw : ''
   })
   const [filters, setFilters] = useState(() => initialFilters(profiles, home))
   const [time, setTime] = useState<TimeMode>(() => {

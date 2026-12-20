@@ -66,7 +66,7 @@ export function Widgets({ data, slots, lessons, date, week, now, open, details }
     <button className="widget surface availability" onClick={() => open('rooms')}>
       <span className="widget-top">
         <Ring value={count?.toString() ?? '—'} progress={(count ?? 0) / (data.facets.rooms.length || 1)} />
-        <span className="metric-pill">Сейчас</span>
+        <span className="metric-pill">Свободно</span>
       </span>
       <span className="widget-copy">
         <strong>Свободные аудитории</strong>

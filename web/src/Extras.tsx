@@ -3,7 +3,7 @@ import { ArrowRight, ExternalLink, Share2 } from 'lucide-react'
 import { matches, type Filters } from './lib/filters'
 import { calendar, downloadCalendar } from './lib/ics'
 import type { Diff, MutableField, Schedule, Slot, Snapshot } from './lib/model'
-import { days, effective, timeLabel } from './lib/time'
+import { dayLabel, days, effective, timeLabel } from './lib/time'
 import { groupSummary, numberLabel } from './lib/agenda'
 import { cleanName, profileLabel, subjectChoices } from './lib/profiles'
 import { Row, Segments, Sheet } from './ui'
@@ -36,7 +36,7 @@ export function ExportSheet({ data, slots, filters, close }: { data: Schedule; s
   return <Sheet title="Экспорт в календарь" close={close}>
     <h3>{profileLabel(filters)}</h3>
     {filters.a.length > 0 && <p className="note">Предметы: {subjectChoices(filters.a).map(([label]) => label).join(', ')}</p>}
-    <p>{data.semesterConfig.semesterStart} — {data.semesterConfig.semesterEnd}</p>
+    <p>{dayLabel(data.semesterConfig.semesterStart, 'long')} — {dayLabel(data.semesterConfig.semesterEnd, 'long')}</p>
     <p className="note">Событий и серий: {events}. Время Минска. Файл содержит занятия за семестр, соответствующие фильтрам.</p>
     {!!skipped && <p className="note">Пропущено занятий: {skipped}. Не удалось однозначно определить даты, неделю или время.</p>}
     <button className="primary w-full" disabled={!events} onClick={() => downloadCalendar(ics)}>Скачать .ics</button>

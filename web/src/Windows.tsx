@@ -54,7 +54,7 @@ export function Rooms({ data, date, now, choice, close }: {
       {canCheckNow && <button className="pill" aria-pressed={!picked} onClick={() => setPicked(0)}>Сейчас, {now.time}</button>}
       <DateField label="Дата" data={data} day={picked ? day : now.date} change={v => { setDay(v); if (!picked) setPicked(1) }} />
       <div className="window-bells">{data.bells.map(b => <button key={b.pair} aria-pressed={b.pair === picked}
-        onClick={() => { if (!picked) setDay(now.date); setPicked(b.pair) }}>{b.pair}-я пара<small>{timeLabel(b)}</small></button>)}</div>
+        onClick={() => setPicked(b.pair)}>{b.pair}-я пара<small>{timeLabel(b)}</small></button>)}</div>
     </>}
     {valid ? <>
       <h3>{periodLabel(period)}, {picked ? `${bell.pair}-я пара` : now.time}</h3>

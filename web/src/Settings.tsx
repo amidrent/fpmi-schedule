@@ -28,7 +28,7 @@ export function Settings({ data, filters, profiles, hidden, update, appearance, 
   const saved = profiles.length > 2 || profiles.some(p => p.filters.t.length || p.filters.g.length !== 1)
     ? String(profiles.length) : profiles.map(p => monogram(p.filters)).join(', ')
   const role = teacher ? 'Преподаватель' : filters.g.length ? 'Студент' : 'Расписание'
-  return <Modal title="Настройки" className="settings-dialog" close={close}>
+  return <Modal title="Настройки" className="settings-dialog" close={close} dismissOnBackdrop={false}>
     <div className="shell settings">
       <header className="settings-head">
         <button className="icon circle" aria-label="Назад" onClick={close}><ChevronLeft /></button>

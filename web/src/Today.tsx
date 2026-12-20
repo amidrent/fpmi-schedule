@@ -28,14 +28,14 @@ function Lesson({ slot, time, details }: { slot: Slot; time?: string; details: (
   return <button className="lesson" onClick={() => details(slot)} aria-current={active ? 'time' : undefined}>
     <span className="times">
       <strong>{start ?? '—'}</strong><small>{end ?? '—'}</small>
-      {active && <span className="live-dot" aria-label="Идёт сейчас" />}
+      {active && <span className="live-dot" role="img" aria-label="Идёт сейчас" />}
     </span>
     <span className={`subject ${slot.kind}`}>
       <strong>{widgetSubject(slot.discipline)}</strong>
       <small>{lessonMeta(slot)}</small>
       {slot.phase === 'conflict' && <small>Уточнить неделю</small>}
     </span>
-    <span className="room" aria-label={roomLabel(slot)}>
+    <span className="room" role="img" aria-label={roomLabel(slot)}>
       {simple ? <><strong>{slot.roomNumber}</strong><small>{slot.building}</small></>
         : <small>{slot.rooms.length > 1 ? `${slot.rooms.length} ауд.` : slot.roomRaw || '—'}</small>}
     </span>

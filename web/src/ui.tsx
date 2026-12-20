@@ -4,8 +4,8 @@ import type { Semester } from './lib/model'
 import { haptic } from './lib/telegram'
 import { dayLabel, validDate } from './lib/time'
 
-export function Modal({ title, children, close, className }: {
-  title: string; children: ReactNode; close: () => void; className: string
+export function Modal({ title, children, close, className, dismissOnBackdrop = true }: {
+  title: string; children: ReactNode; close: () => void; className: string; dismissOnBackdrop?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
@@ -16,7 +16,7 @@ export function Modal({ title, children, close, className }: {
   }, [])
   return <dialog ref={ref} aria-label={title} className={className}
     onCancel={e => { e.preventDefault(); e.stopPropagation(); close() }}
-    onClick={e => { if (e.target === ref.current) close() }}>
+    onClick={e => { if (dismissOnBackdrop && e.target === ref.current) close() }}>
     {children}
   </dialog>
 }
