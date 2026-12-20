@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { blank, decode, encode, filterTitle, initialProfile, matches } from '../src/lib/filters'
+import { blank, decode, encode, filterTitle, matches } from '../src/lib/filters'
 import { focusDate, minskNow, nowNext, occurs, onDay, parity } from '../src/lib/time'
-import { config, data, mondaySlot, sample, teachingSample } from './data'
+import { config, data, initialProfile, mondaySlot, sample, teachingSample } from './data'
 
 const personal = [mondaySlot, { ...mondaySlot, ...data.bells[1] }]
 describe('filters and share links', () => {

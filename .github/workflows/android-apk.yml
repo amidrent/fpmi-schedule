@@ -58,6 +58,19 @@ jobs:
         run: |
           npm ci
           npx tauri android init --ci --skip-targets-install
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          path = 'gen/android/app/src/main/AndroidManifest.xml'
+          android = 'http://schemas.android.com/apk/res/android'
+          ET.register_namespace('android', android)
+          mode = f'{{{android}}}windowSoftInputMode'
+          tree = ET.parse(path)
+          activity, = tree.findall('application/activity')
+          activity.set(mode, 'adjustResize')
+          tree.write(path, encoding='utf-8', xml_declaration=True)
+          assert ET.parse(path).find('application/activity').get(mode) == 'adjustResize'
+          PY
           npx tauri icon ../web/public/icon-512.png --output "$RUNNER_TEMP/icons" --ios-color '#161618'
           res=gen/android/app/src/main/res
           cp -R "$RUNNER_TEMP/icons/android/." "$res/"

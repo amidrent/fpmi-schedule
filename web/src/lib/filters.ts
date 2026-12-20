@@ -7,7 +7,6 @@ export type Facet = typeof facetKeys[number]
 export type Filters = Record<Facet, string[]> & { p: Week; q: string }
 export interface Profile { name: string; filters: Filters }
 export const blank = (): Filters => ({ c: [], s: [], g: [], sg: [], d: [], t: [], a: [], k: [], b: [], r: [], p: 'all', q: '' })
-export const initialProfile: Profile = { name: '1 курс, 12А', filters: { ...blank(), c: ['1'], g: ['12'], sg: ['А'] } }
 export const textKey = (s: string) => s.toLowerCase().replaceAll('ё', 'е').replace(/[.\s-]+/g, '')
 export function encode(filters: Filters) {
   const params = new URLSearchParams()

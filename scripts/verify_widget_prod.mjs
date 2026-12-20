@@ -11,7 +11,8 @@ const web = resolve(root, 'web')
 const { chromium } = createRequire(resolve(web, 'package.json'))('playwright')
 const output = resolve(root, 'artifacts/widget-screenshots')
 const review = process.argv.includes('--review') && resolve(root, '.sdlc-evidence')
-const dark = '?demo=class&palette=graphite&mode=dark'
+const demo = '?demo=class&c=1&g=12&sg=А'
+const dark = `${demo}&palette=graphite&mode=dark`
 const palettes = [
   ['graphite', 'Графит', '#0E0E0E', '#EFEFF2', '#161618', '#FFFFFF'],
   ['onyx', 'Оникс', '#000000', '#FFFFFF', '#111113', '#F5F5F7'],
@@ -187,6 +188,64 @@ async function checkPlanGestures(page) {
   await fit(); await touch.detach()
 }
 
+async function openSearch(page) {
+  await page.getByRole('button', { name: 'Поиск', exact: true }).click()
+  await inspect(page, 'search')
+  const input = page.getByRole('searchbox')
+  const layout = await input.evaluate(el => {
+    const ctx = document.createElement('canvas').getContext('2d')
+    const font = getComputedStyle(el, '::placeholder')
+    ctx.font = `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`
+    const box = el.closest('.sheet').getBoundingClientRect()
+    return { focused: document.activeElement === el, placeholder: el.placeholder,
+      fits: ctx.measureText(el.placeholder).width <= el.clientWidth, top: box.top, bottom: box.bottom,
+      centered: Math.abs(box.left + box.right - innerWidth) < 1 && Math.abs(box.top + box.bottom - innerHeight) < 1 }
+  })
+  assert.equal(layout.placeholder, 'Поиск по расписанию')
+  assert.ok(layout.focused && layout.fits, `Search field: ${JSON.stringify(layout)}`)
+  const { width, height } = page.viewportSize()
+  if (width < 600) assert.deepEqual([layout.top, layout.bottom], [12, height])
+  else assert.ok(layout.centered, 'Desktop search should be centered')
+  return input
+}
+
+async function checkKeyboard(page, input, schedule) {
+  // Emulate a keyboard that shrinks only the visual viewport, not the WebView layout.
+  await page.evaluate(() => {
+    Object.defineProperty(visualViewport, 'height', { configurable: true, value: 464 })
+    visualViewport.dispatchEvent(new Event('resize'))
+  })
+  const room = schedule.facets.rooms.find(r => !r.startsWith('ГК ') && schedule.slots.filter(s => s.rooms.includes(r)).length === 1)
+  await input.fill(room ?? schedule.facets.rooms[0])
+  await page.locator('.result').first().waitFor()
+  await inspect(page, 'search-keyboard-sim')
+  const bounds = () => page.evaluate(() => {
+    const css = getComputedStyle(document.documentElement)
+    const rect = selector => document.querySelector(selector).getBoundingClientRect()
+    const title = rect('.sheet-head h2'), field = rect('.search input'), body = rect('.sheet-body')
+    return { kb: css.getPropertyValue('--kb'), vvh: css.getPropertyValue('--vvh'),
+      top: rect('.sheet').top, bottom: rect('.sheet').bottom,
+      visible: title.top >= 12 && title.bottom <= field.top && field.bottom <= body.top && body.bottom <= 464 }
+  })
+  const expected = { kb: '380px', vvh: '464px', top: 12, bottom: 464, visible: true }
+  assert.deepEqual(await bounds(), expected)
+  const body = page.locator('.sheet-body')
+  const row = await page.locator('.result').first().boundingBox()
+  const area = await body.boundingBox()
+  assert.ok(row.y >= area.y && row.y + row.height <= area.y + area.height, 'First result must fit above the keyboard')
+  if (review) await page.screenshot({ path: resolve(review, 'search-keyboard-sim.png'),
+    style: 'dialog::backdrop { background: linear-gradient(var(--scrim) 464px, var(--ground) 464px); }' })
+  await input.fill('математический анализ')
+  assert.ok(await body.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop > 0 }), 'Results must scroll')
+  assert.deepEqual(await bounds(), expected, 'Title and input must stay above the scrolling results')
+  await page.evaluate(() => {
+    delete visualViewport.height
+    visualViewport.dispatchEvent(new Event('resize'))
+  })
+  assert.equal((await bounds()).bottom, 844)
+  console.log('Search: 380px keyboard, 464px visible viewport, pinned input, scrolling results, resize back: PASS')
+}
+
 async function auditCampus(create, go, schedule) {
   const src = resolve(web, 'src')
   for (const file of await readdir(src, { recursive: true, withFileTypes: true })) {
@@ -204,7 +263,7 @@ async function auditCampus(create, go, schedule) {
   }
   for (const [palette] of palettes) for (const mode of ['dark', 'light']) {
     const key = `${palette}-${mode}`
-    await go(page, `?demo=class&palette=${palette}&mode=${mode}`)
+    await go(page, `${demo}&palette=${palette}&mode=${mode}`)
     await assertTheme(page, palette, mode)
     await page.getByRole('button', { name: 'Аудитории', exact: true }).click()
     await active('Список')
@@ -339,6 +398,21 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
       await inspect(page, label)
       if (review) await page.screenshot({ path: resolve(review, `${label}.png`) })
     }
+    // A new browser context with no shared filters, day, active profile or bookmarks.
+    await go(page, '')
+    assert.equal(await dialog.getAttribute('aria-label'), 'Выберите профиль')
+    assert.equal(await page.locator('.profile-bar').innerText(), 'Весь факультет')
+    assert.doesNotMatch(await dialog.innerText(), /12А/u)
+    assert.equal(await dialog.locator('.number-grid [aria-pressed=true], .favorites').count(), 0)
+    await audit('first-run')
+    await click('Б'); await click('1Б')
+    assert.equal(await page.locator('.profile-bar').innerText(), '1 курс, 1Б')
+    // Reload the bare URL, not the shared URL written by history.replaceState.
+    await go(page, '')
+    assert.equal(await dialog.count(), 0)
+    assert.equal(await page.locator('.profile-bar').innerText(), '1 курс, 1Б')
+    console.log('First run: faculty, no preselected group or bookmarks, picker, group persisted on bare reload: PASS')
+
     await go(page, dark)
     await assertTheme(page, 'graphite', 'dark')
     await capture(page, 'graphite-dark')
@@ -348,6 +422,8 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     const tickCounts = await page.locator('.day-strip button').evaluateAll(buttons => buttons.map(b => [b.querySelectorAll('i').length, b.ariaLabel]))
     for (const [count, label] of tickCounts) assert.equal(count, Math.min(6, Number(label.match(/(\d+) пар/u)[1])))
     await click('Настройки'); await capture(page, 'settings-dark'); await measure(page, true)
+    assert.equal(await button(/^Сохранённые профили/).locator('.row-value').innerText(), 'Нет')
+    await click(/^Сохранённые профили/); await click('Сохранить профиль'); await close()
     await page.locator('.settings-dialog').evaluate(el => el.scrollTo(0, el.scrollHeight))
     assert.equal((await button('Назад').boundingBox()).y, 8)
     await audit('settings-bottom')
@@ -356,15 +432,15 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     await page.locator('.week-day').first().click(); await audit('expanded-week')
     await dialog.locator('.lesson').first().click(); await audit('lesson'); await close()
     await click('Предыдущая неделя'); await click('Следующая неделя'); await close()
-    await go(page, '?demo=class&palette=graphite&mode=light')
+    await go(page, `${demo}&palette=graphite&mode=light`)
     await assertTheme(page, 'graphite', 'light'); await capture(page, 'graphite-light')
     assert.equal(await page.locator('.primary-widget circle').last().evaluate(el => getComputedStyle(el).stroke), 'rgb(27, 150, 104)')
-    await go(page, '?demo=class&palette=twilight&mode=dark')
+    await go(page, `${demo}&palette=twilight&mode=dark`)
     await assertTheme(page, 'twilight', 'dark'); await capture(page, 'twilight-dark')
     const desktop = await create(1280, 860, 1)
-    await go(desktop, dark); await capture(desktop, 'desktop-dark'); await desktop.close()
+    await go(desktop, dark); await capture(desktop, 'desktop-dark'); await openSearch(desktop); await desktop.close()
 
-    await go(page, '?demo=class')
+    await go(page, demo)
     await assertTheme(page, 'graphite', 'system', 'dark')
     await page.emulateMedia({ colorScheme: 'light' })
     await page.locator('html[data-resolved=light]').waitFor(); await assertTheme(page, 'graphite', 'system', 'light')
@@ -423,8 +499,9 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     assert.equal(await button(`Удалить ${teacher}`).count(), 0); await click('1 курс, 12А')
     await click('1 курс, 12А'); await click('2'); await click('Б'); await click('1Б')
     await click('2 курс, 1Б'); await click('1 курс, 12А')
-    await click('Поиск'); await audit('search-empty')
-    const query = page.getByRole('searchbox')
+    const query = await openSearch(page)
+    await audit('search-top-dark')
+    await checkKeyboard(page, query, schedule)
     await query.fill(teacher); await page.locator('.result').first().waitFor(); await audit('search-teacher')
     await query.fill(schedule.facets.rooms[0]); await page.locator('.result').first().waitFor()
     assert.ok(await dialog.locator('.lucide-door-open').count() >= 1, 'Room search should use DoorOpen icon')
@@ -453,7 +530,7 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     await page.keyboard.press('Escape'); await page.getByRole('dialog', { name: 'О приложении' }).waitFor({ state: 'hidden' })
     await click(/^Режим времени/); await audit('clock'); await click('Демо: перемена'); await click('Назад')
     assert.equal(await page.locator('.primary-widget.break .dial').innerText(), '10м'); await audit('break')
-    await go(page, '?demo=weekend'); await audit('weekend')
+    await go(page, '?demo=weekend&c=1&g=12&sg=А'); await audit('weekend')
     assert.match(await page.locator('.primary-widget').innerText(), /выходной/)
     await go(page, dark)
     assert.equal(await confirmedHash(page), version.contentHash)
@@ -472,7 +549,13 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     console.log('Palettes, system mode, profiles, search, filters, rooms, windows, .ics, diff, Onest precache and offline reload: PASS')
     if (publish) await publish(page)
     const narrow = await create(320, 760, 1)
+    await go(narrow, ''); await inspect(narrow, 'first run 320px')
+    await narrow.getByRole('button', { name: 'Закрыть' }).click()
+    assert.equal(await narrow.locator('.profile-bar').innerText(), 'Весь факультет')
     await go(narrow, ''); await inspect(narrow, 'real-time 320px')
+    assert.equal(await narrow.getByRole('dialog').count(), 0)
+    assert.equal(await narrow.locator('.profile-bar').innerText(), 'Весь факультет')
+    await openSearch(narrow); await narrow.keyboard.press('Escape')
     await narrow.getByRole('button', { name: 'Настройки' }).click(); await inspect(narrow, 'settings 320px')
     assert.match(await narrow.getByRole('dialog').innerText(), /Реальное/)
     await auditCampus(create, go, schedule)

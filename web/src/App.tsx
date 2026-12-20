@@ -8,14 +8,14 @@ import { Settings, TimeSheet, type Panel } from './Settings'
 import { Today, WeekSheet } from './Today'
 import { Rooms, suggestedTargets, Windows } from './Windows'
 import { clockFor, handoff, timeModes, type TimeMode } from './lib/agenda'
-import { decode, encode, initialProfile, matches, type Filters, type Profile } from './lib/filters'
+import { blank, decode, encode, matches, type Filters, type Profile } from './lib/filters'
 import type { Slot, Snapshot } from './lib/model'
 import { cleanName, filterStats, profileKey, profileLabel, subjectsFor, validFilters, validProfiles, type Density } from './lib/profiles'
 import { backHandler, haptic } from './lib/telegram'
 import { applyTheme, load, readAppearance, save, type Appearance } from './lib/themes'
 import { focusDate, onDay, parity, validDate } from './lib/time'
 import type { Target } from './lib/windows'
-import { syncDate } from './ui'
+import { syncDate, trackViewport } from './ui'
 import { useAppUpdate, useSchedule } from './useSchedule'
 
 const tauri = import.meta.env.VITE_BUILD_TARGET === 'tauri'
@@ -28,21 +28,24 @@ function shareUrl(filters: Filters, date: string, base = location.pathname) {
 }
 
 function readProfiles() {
-  const profiles = load('profiles', [initialProfile])
-  return validProfiles(profiles) ? profiles.map(p => ({ ...p, name: cleanName(p.name) })) : [initialProfile]
+  const profiles = load<unknown>('profiles', [])
+  return validProfiles(profiles) ? profiles.map(p => ({ ...p, name: cleanName(p.name) })) : []
 }
 function initialFilters(profiles: Profile[], home: string) {
   const shared = decode(location.search)
   if (new URLSearchParams(location.search).has('day') || encode(shared)) return shared
   const saved = profiles.find(p => profileKey(p.filters) === home)
   if (saved) return saved.filters
-  const active = load('active', initialProfile.filters)
-  return validFilters(active) ? active : initialProfile.filters
+  const active = load<unknown>('active', null)
+  if (validFilters(active)) return active
+  // Only a fresh launch needs a choice. A stale home key still belongs to a returning user.
+  return home ? blank() : undefined
 }
 
 export function App({ telegram = false }: { telegram?: boolean }) {
   const sync = useSchedule()
   const appUpdated = useAppUpdate()
+  useLayoutEffect(trackViewport, [])
   if (sync.snapshot) return <Timetable snapshot={sync.snapshot} stale={sync.failed} updated={sync.updated}
     appUpdated={appUpdated} acknowledge={sync.acknowledge} telegram={telegram} />
   return <main className="startup" role="status">
@@ -66,7 +69,8 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
     const raw = load<unknown>('homeKey', legacy ? profileKey(legacy.filters) : '')
     return typeof raw === 'string' ? raw : ''
   })
-  const [filters, setFilters] = useState(() => initialFilters(profiles, home))
+  const [active, setActive] = useState(() => initialFilters(profiles, home))
+  const filters = useMemo(() => active ?? blank(), [active])
   const [time, setTime] = useState<TimeMode>(() => {
     const demo = new URLSearchParams(location.search).get('demo')
     return timeModes.find(([key]) => key === demo)?.[0] ?? 'real'
@@ -77,7 +81,7 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
     return focusDate(validDate(requested) ? requested : now.date, config, filters.p)
   })
   const [settings, setSettings] = useState(false)
-  const [panel, setPanel] = useState<Panel>()
+  const [panel, setPanel] = useState<Panel | undefined>(active ? undefined : 'profile')
   const [lesson, setLesson] = useState<{ slot: Slot; day: string; plan?: boolean }>()
   const [participants, setParticipants] = useState<Target[]>()
   const [toSave, setToSave] = useState<Filters>()
@@ -135,7 +139,7 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
     setDate(chosen)
   }
   function update(f: Filters) {
-    setFilters(f); save('active', f); setParticipants(undefined)
+    setActive(f); save('active', f); setParticipants(undefined)
     const anchored = date === focusDate(now.date, config, filters.p)
     setDate(focusDate(anchored ? now.date : date, config, f.p))
   }
@@ -144,6 +148,7 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
     update(f); close(); setLesson(undefined); setSettings(false)
     window.scrollTo(0, 0)
   }
+  const closePicker = active ? close : () => choose(filters)
   function open(panel: Panel) {
     if (panel === 'windows' && !participants) setParticipants(suggestedTargets(data, filters))
     if (panel === 'diff') acknowledge()
@@ -165,8 +170,8 @@ function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram
       setAppearance={changeAppearance} setDensity={v => { setDensity(v); save('density', v) }} close={() => setSettings(false)} />}
     {panel === 'week' && <WeekSheet {...agenda} close={close} />}
     {panel === 'search' && <SearchSheet data={data} details={details} choose={choose} close={close} />}
-    {panel === 'profile' && <ProfilePicker {...{ data, filters, profiles, choose, close }} saved={() => open('saved')} />}
-    {panel === 'saved' && <SavedProfiles {...{ profiles, home, choose, close }} filters={toSave ?? filters}
+    {panel === 'profile' && <ProfilePicker {...{ data, filters, profiles, choose }} firstRun={!active} close={closePicker} saved={() => open('saved')} />}
+    {panel === 'saved' && <SavedProfiles {...{ profiles, home, choose }} close={closePicker} filters={toSave ?? filters}
       update={(items, key) => { setProfiles(items); setHome(key); save('profiles', items); save('homeKey', key) }} />}
     {panel === 'filters' && <FilterSheet data={data} filters={filters} apply={choose}
       store={f => { setToSave(f); open('saved') }} close={close} />}

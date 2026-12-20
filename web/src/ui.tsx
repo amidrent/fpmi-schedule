@@ -4,6 +4,28 @@ import type { Semester } from './lib/model'
 import { haptic } from './lib/telegram'
 import { dayLabel, validDate } from './lib/time'
 
+export function trackViewport() {
+  const viewport = window.visualViewport
+  const style = document.documentElement.style
+  function sync() {
+    // Some keyboards resize the layout too; only lift sheets by the remaining occluded area.
+    const top = Math.max(0, viewport?.offsetTop ?? 0)
+    const height = Math.min(window.innerHeight, viewport?.height ?? window.innerHeight)
+    style.setProperty('--vv-top', `${top}px`)
+    style.setProperty('--vvh', `${height}px`)
+    style.setProperty('--kb', `${Math.max(0, window.innerHeight - height - top)}px`)
+  }
+  sync()
+  viewport?.addEventListener('resize', sync)
+  viewport?.addEventListener('scroll', sync)
+  window.addEventListener('resize', sync)
+  return () => {
+    viewport?.removeEventListener('resize', sync)
+    viewport?.removeEventListener('scroll', sync)
+    window.removeEventListener('resize', sync)
+  }
+}
+
 export function Modal({ title, children, close, className, dismissOnBackdrop = true }: {
   title: string; children: ReactNode; close: () => void; className: string; dismissOnBackdrop?: boolean
 }) {
@@ -21,14 +43,15 @@ export function Modal({ title, children, close, className, dismissOnBackdrop = t
   </dialog>
 }
 
-export function Sheet({ title, children, close, footer }: {
-  title: string; children: ReactNode; close: () => void; footer?: ReactNode
+export function Sheet({ title, children, close, toolbar, footer, tall }: {
+  title: string; children: ReactNode; close: () => void; toolbar?: ReactNode; footer?: ReactNode; tall?: boolean
 }) {
-  return <Modal title={title} close={close} className="sheet-dialog">
+  return <Modal title={title} close={close} className={tall ? 'sheet-dialog sheet-tall' : 'sheet-dialog'}>
     <div className="sheet">
       <div className="sheet-head">
         <h2>{title}</h2><button className="icon" aria-label="Закрыть" onClick={close}><X size={20} /></button>
       </div>
+      {toolbar}
       <div className="sheet-body">{children}</div>
       {footer && <div className="sheet-footer">{footer}</div>}
     </div>
@@ -44,14 +67,14 @@ export function Segments<T extends string>({ label, options, value, onChange }: 
   </div>
 }
 
-export function SearchField({ value, change, label, focus }: {
-  value: string; change: (v: string) => void; label: string; focus?: boolean
+export function SearchField({ value, change, label, placeholder, focus }: {
+  value: string; change: (v: string) => void; label: string; placeholder?: string; focus?: boolean
 }) {
   const input = useRef<HTMLInputElement>(null)
   return <div className="search">
     <Search size={19} aria-hidden="true" />
     <input ref={input} type="search" name="search" enterKeyHint="search" autoComplete="off" data-focus={focus || undefined}
-      value={value} aria-label={label} placeholder={`${label}…`} onChange={e => change(e.target.value)} />
+      value={value} aria-label={label} placeholder={placeholder ?? `${label}…`} onChange={e => change(e.target.value)} />
     {value && <button className="icon" aria-label="Очистить поиск" onClick={() => { change(''); input.current?.focus() }}><X size={18} /></button>}
   </div>
 }

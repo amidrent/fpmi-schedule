@@ -21,8 +21,10 @@ export function SearchSheet({ data, details, choose, close }: {
   }, [key, data])
   const teachers = data.facets.teachers.filter(t => textKey(t).includes(key))
   const rooms = data.facets.rooms.filter(r => textKey(r).includes(key) || textKey(r.split(' ').reverse().join(' ')).includes(key))
-  return <Sheet title="Поиск" close={close}>
-    <SearchField focus label="Предмет, группа, преподаватель, аудитория" value={query} change={q => { setLimit(40); setQuery(q) }} />
+  return <Sheet title="Поиск" close={close} tall toolbar={
+    <SearchField focus label="Поиск по предмету, группе, преподавателю или аудитории" placeholder="Поиск по расписанию"
+      value={query} change={q => { setLimit(40); setQuery(q) }} />
+  }>
     <p className="note" role="status">{key ? (results.length ? `Найдено: ${results.length}` : 'Ничего не найдено. Измените запрос.')
       : `Поиск по всем курсам: ${numberLabel(data.slots.length, 'занятие', 'занятия', 'занятий')}`}</p>
     {key && <>

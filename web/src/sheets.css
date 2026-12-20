@@ -2,19 +2,25 @@ html:has(dialog[open]) { overflow: hidden; }
 dialog { padding: 0; border: 0; color: var(--ink-primary); }
 dialog::backdrop { background: var(--scrim); }
 .sheet-dialog {
-  position: fixed; inset: auto 0 0; width: min(100%, 500px); max-width: none; max-height: none;
+  position: fixed; inset: auto 0; bottom: var(--kb, 0px); width: min(100%, 500px); max-width: none;
+  max-height: calc(var(--vvh, 100dvh) - var(--top) - 12px);
   margin: 0 auto; background: transparent; overflow: visible;
+}
+@media (width < 600px) {
+  .sheet-dialog.sheet-tall { top: calc(var(--vv-top, 0px) + var(--top) + 12px); height: auto; }
+  .sheet-tall .sheet { height: 100%; }
 }
 .sheet-dialog[open] { animation: sheet-in 220ms var(--ease); }
 @keyframes sheet-in { from { transform: translateY(32px); opacity: .45; } }
 .sheet {
   display: flex; flex-direction: column; overflow: hidden; background: var(--surface);
-  max-height: calc(100dvh - var(--top) - 24px); border-radius: var(--squircle) var(--squircle) 0 0;
+  max-height: inherit; border-radius: var(--squircle) var(--squircle) 0 0;
   padding: 0 max(20px, var(--right)) calc(var(--bottom) + 20px) max(20px, var(--left));
 }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 16px 0; }
 .sheet-head h2 { font-size: 1.25rem; font-weight: 600; }
 .sheet-head .icon { background: var(--surface-elevated); }
+.sheet > .search { flex: none; margin-bottom: 12px; }
 .sheet-body {
   flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 12px;
   scrollbar-width: thin; scrollbar-color: var(--ink-muted) transparent; padding-bottom: 8px;
@@ -98,6 +104,9 @@ dialog::backdrop { background: var(--scrim); }
   .week-list .lesson { grid-template-columns: 51px minmax(0, 1fr) 48px; }
 }
 @media (min-width: 600px) {
-  .sheet-dialog { inset: 0; margin: auto; height: fit-content; }
-  .sheet { border-radius: var(--squircle); max-height: calc(100dvh - 48px - var(--top) - var(--bottom)); padding-inline: 24px; }
+  .sheet-dialog {
+    top: var(--vv-top, 0px); margin: auto; height: fit-content;
+    max-height: calc(var(--vvh, 100dvh) - 48px - var(--top) - var(--bottom));
+  }
+  .sheet { border-radius: var(--squircle); padding-inline: 24px; }
 }

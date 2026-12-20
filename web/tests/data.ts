@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs'
 import type { Semester, Slot, Snapshot } from '../src/lib/model'
+import { groupProfile } from '../src/lib/profiles'
 
 const read = (name: string) => JSON.parse(readFileSync(`public/data/${name}.json`, 'utf8'))
 export const snapshot: Snapshot = { schedule: read('schedule'), diff: read('diff'), version: read('version') }
 export const { schedule: live } = snapshot
+export const initialProfile = { name: '1 курс, 12А', filters: groupProfile('1', '12', 'А') }
 
 // Anchor arithmetic to the published v1.1 example, not to this morning's mutable assignments.
 export const config: Semester = {

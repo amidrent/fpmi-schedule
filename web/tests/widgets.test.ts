@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { clockFor, daySummary, formatRoom, handoff, liveMetric, roomLabel, subject, thisMinute } from '../src/lib/agenda'
-import { blank, filterTitle, initialProfile } from '../src/lib/filters'
+import { blank, filterTitle } from '../src/lib/filters'
 import { filterStats, groupProfile, pin, profileKey, profileLabel, subjectChoices, teacherProfile, validProfiles } from '../src/lib/profiles'
 import { minskNow } from '../src/lib/time'
-import { config, data, mondaySlot } from './data'
+import { config, data, initialProfile, mondaySlot } from './data'
 
 function lesson(id: string, start: string, end: string, room = 'ГК 440') {
   const [building, roomNumber] = room.split(' ')

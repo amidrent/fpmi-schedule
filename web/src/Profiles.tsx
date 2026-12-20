@@ -12,8 +12,8 @@ interface ProfileProps {
   close: () => void
 }
 
-export function ProfilePicker({ data, filters, profiles, choose, saved, close }: ProfileProps & {
-  data: Schedule; saved: () => void
+export function ProfilePicker({ data, filters, profiles, choose, saved, close, firstRun }: ProfileProps & {
+  data: Schedule; saved: () => void; firstRun: boolean
 }) {
   const [role, setRole] = useState<'student' | 'teacher'>(filters.t.length ? 'teacher' : 'student')
   const [course, setCourse] = useState(filters.c[0] ?? String(data.facets.courses[0]))
@@ -21,8 +21,10 @@ export function ProfilePicker({ data, filters, profiles, choose, saved, close }:
   const [query, search] = useState('')
   const groups = new Set(data.slots.filter(s => String(s.course) === course).flatMap(s => s.groups.map(g => g.group)))
   const teachers = data.facets.teachers.filter(t => textKey(t).includes(textKey(query)))
-  return <Sheet title="Сменить профиль" close={close}>
-    <Row icon={Bookmark} value={String(profiles.length)} click={saved}>Сохранённые профили</Row>
+  return <Sheet title={firstRun ? 'Выберите профиль' : 'Сменить профиль'} close={close}>
+    {(!firstRun || profiles.length > 0) && <Row icon={Bookmark} value={profiles.length ? String(profiles.length) : 'Нет'} click={saved}>
+      Сохранённые профили
+    </Row>}
     {!!profiles.length && <div className="pills favorites">
       {profiles.map((p, i) => <button className="pill" key={i} aria-pressed={profileKey(filters) === profileKey(p.filters)}
         onClick={() => choose(p.filters)}>{p.name}</button>)}
@@ -64,7 +66,7 @@ export function SavedProfiles({ filters, profiles, choose, update, home, close }
         update(pin(profiles, filters, name.trim()), home); setRemoved(undefined)
       }}><BookmarkPlus size={20} />Сохранить профиль</button>
     </>}
-    <p className="note">Нажмите на профиль, чтобы открыть расписание. Домиком отметьте профиль для запуска.</p>
+    {!!profiles.length && <p className="note">Нажмите на профиль, чтобы открыть расписание. Домиком отметьте профиль для запуска.</p>}
     {profiles.map((p, i) => {
       const key = profileKey(p.filters)
       return <div className="saved-row" key={`${key}:${i}`}>
