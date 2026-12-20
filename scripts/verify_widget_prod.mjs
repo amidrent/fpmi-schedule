@@ -51,7 +51,7 @@ async function inspect(page, label) {
     const badTabular = [...scope.querySelectorAll('h1, h2, .profile-bar, .metric-pill, .dial, .room, button, .calendar, .month-grid span, .session-window *, .session-schedules a, .session-credits :not(.times), .tour-card *')].filter(el =>
       getComputedStyle(el).fontVariantNumeric !== 'proportional-nums').map(el => el.className || el.tagName)
     const badTimes = [...scope.querySelectorAll('.times')].filter(el =>
-      !getComputedStyle(el).fontVariantNumeric.includes('tabular-nums')).length
+      getComputedStyle(el).fontVariantNumeric !== 'proportional-nums').length
     const mapPins = scope.querySelectorAll('.lucide-map-pin').length
     const mainBuildingLabels = [...scope.querySelectorAll('.room small')].filter(el => el.textContent?.trim() === 'ГК').length
     const badMapNums = [...scope.querySelectorAll('.campus-map, .campus-map *')].filter(el =>
@@ -66,7 +66,7 @@ async function inspect(page, label) {
   assert.deepEqual(result.forbidden, [], `${label}: unexpected middot or arrow in visible text`)
   assert.ok(!result.bodyNums.includes('tabular-nums'), `${label}: body should use proportional-nums, got ${result.bodyNums}`)
   assert.deepEqual(result.badTabular, [], `${label}: expected proportional-nums on ${JSON.stringify(result.badTabular)}`)
-  assert.equal(result.badTimes, 0, `${label}: .times should keep tabular-nums`)
+  assert.equal(result.badTimes, 0, `${label}: .times should use proportional-nums in Onest`)
   assert.equal(result.mapPins, 0, `${label}: MapPin icon should not be used`)
   assert.deepEqual(result.badMapNums, [], `${label}: map labels must use proportional-nums`)
   assert.deepEqual(result.forbiddenMap, [], `${label}: nonexistent service in DOM`)

@@ -150,12 +150,12 @@ dialog::backdrop { background: var(--scrim); }
 .week-day .lucide { color: var(--ink-secondary); }
 .week-list > section { border-top: 1px solid var(--hairline); }
 .week-list .primary { margin-bottom: 20px; }
-.week-list .lesson { grid-template-columns: 58px minmax(0, 1fr) 58px; }
+.week-list .lesson { grid-template-columns: 54px minmax(0, 1fr) 54px; column-gap: 12px; }
 .week-list .live-dot { position: static; display: block; margin-top: 6px; }
 @media (max-width: 374px) {
   .window-bells button { padding-inline: 9px; font-size: .9375rem; }
   .filter-actions button { font-size: .875rem; }
-  .week-list .lesson { grid-template-columns: 51px minmax(0, 1fr) 48px; }
+  .week-list .lesson { grid-template-columns: 50px minmax(0, 1fr) 46px; column-gap: 10px; }
 }
 @media (min-width: 600px) {
   .sheet-dialog {

@@ -88,7 +88,7 @@ Default theme is **Graphite** (`palette: "graphite"`, `mode: "system"` obeying O
 ## Typography & Russian Microcopy Discipline
 
 - Primary typeface is self-hosted OFL **`Onest`** (`400–700` variable WOFF2 bundled in `web/public/fonts/` for 100% offline PWA rendering) — chosen specifically for its soft, warm humanist Cyrillic letterforms matching Russian flagship mobile apps (replacing stiff mechanical `Inter`).
-- Use `font-variant-numeric: proportional-nums` by default for all headings, group codes (`8А..15А`, `1 курс, 12А`), room numbers (`1008 ФМО`), dates (`21 декабря`), pills, badges, dials, and buttons — in `Onest`, `tabular-nums` gives digit `1` excessive right sidebearing (`1 2А`, `1 1А`, `1 0м`). Reserve `font-variant-numeric: tabular-nums` strictly for vertically aligned clock-time columns (`.times`).
+- Use `font-variant-numeric: proportional-nums` globally across all headings, group codes (`8А..15А`, `1 курс, 12А`), room numbers (`1008 ФМО`), dates (`21 декабря`), clock times (`18:10`, `21:10`), pills, badges, dials, and buttons — in `Onest`, `tabular-nums` gives digit `1` excessive right sidebearing (`1 2А`, `1 1А`, `1 0м`, `21:1 0`). Keep `.times` vertically aligned via its fixed-width grid column rather than `tabular-nums`.
 - **ZERO AI-slop middot chaining (`·`) and ZERO Unicode arrows (`→`) in visible UI copy:** write natural Russian phrases or separate metadata spatially onto clean lines/columns (`1 курс, 12А`, `Васильков Д.М., лекция`, `09:50–11:15`, `Перерыв 25 мин`, `5 пар, до 16:15`, `Дальше в 11:25 — Математический анализ`). Never glue 3 unrelated fields together with `·` or prefix lines with `→`.
 - Never exceed `700` weight; keep headings at `600–700` with `-0.015em` tracking and secondary metadata at `400–500`.
 
@@ -145,7 +145,7 @@ Default theme is **Graphite** (`palette: "graphite"`, `mode: "system"` obeying O
 
 ## Do's and Don'ts
 
-- **Do** use self-hosted **`Onest`** for warm, readable Cyrillic typography across every heading, label, and numeral (proportional by default; `tabular-nums` strictly on `.times`).
+- **Do** use self-hosted **`Onest`** for warm, readable Cyrillic typography across every heading, label, and numeral (proportional everywhere; fixed-width grid columns align `.times`).
 - **Do** use `DoorOpen` (not `MapPin`) consistently for university rooms across the dashboard tile, search results, and lesson details.
 - **Do** omit the main building code (`ГК`) in room labels (`438`, `126`, `400, 438, 521…`) and append the building code only for non-main buildings (`1008 ФМО`, `105 ГФ`). Keep `ГК` in building headings, filters, campus counts (`2 корпуса: ГК, ФМО`), and transition hints (`из ГК в ФМО`).
 - **Do** keep neutral `Graphite` as the default palette in both light and dark modes; let `Twilight` be a crisp opt-in palette in Settings.
