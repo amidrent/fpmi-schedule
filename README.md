@@ -2,7 +2,7 @@
 
 Удобное мобильное расписание для студентов и преподавателей ФПМИ без лишнего сервера. Берёт данные из [открытой папки ФПМИ на Google Диске](https://drive.google.com/drive/folders/1VBpxem-8KE3CBgEG5l0AI9PGAuojAl_P) и работает офлайн. Это независимый проект, не официальный сервис БГУ.
 
-- **Скачать Android APK (v0.0.1):** [fpmi-schedule.apk](https://github.com/amidrent/fpmi-schedule/releases/latest/download/fpmi-schedule.apk) — прямой файл для ARM64, без архивов.
+- **Скачать Android APK (v0.0.2):** [fpmi-schedule.apk](https://github.com/amidrent/fpmi-schedule/releases/latest/download/fpmi-schedule.apk) — прямой файл для ARM64, без архивов.
 - **Открыть веб-версию (iOS и Android):** [amidrent.github.io/fpmi-schedule](https://amidrent.github.io/fpmi-schedule/) — добавь на экран «Домой», обновляется сама.
 - **Все релизы:** [GitHub Releases](https://github.com/amidrent/fpmi-schedule/releases)
 
