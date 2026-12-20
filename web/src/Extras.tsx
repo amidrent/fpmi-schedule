@@ -83,7 +83,6 @@ export function DiffSheet({ snapshot, filters, close }: { snapshot: Snapshot; fi
       <small>{s.teachers.join(', ')}</small>
     </article>)}
     <h3>Источники</h3><p className="muted">Синхронизация: {generated} по Минску</p>
-    {schedule.syncWarnings.map(w => <p className="note" key={w}>{w}</p>)}
     {schedule.books.map(book => <a key={book.id} className="row" target="_blank" rel="noreferrer"
       href={`https://drive.google.com/file/d/${encodeURIComponent(book.id)}/view`}>
       <span>{cleanName(book.name)}</span><ExternalLink size={17} /></a>)}
