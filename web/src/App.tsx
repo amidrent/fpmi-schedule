@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
-import { WifiOff } from 'lucide-react'
+import { RefreshCw, WifiOff } from 'lucide-react'
 import { AboutSheet, DiffSheet, ExportSheet } from './Extras'
 import { FilterSheet } from './Filters'
 import { LessonSheet, SearchSheet } from './Lookup'
@@ -16,7 +16,7 @@ import { applyTheme, load, readAppearance, save, type Appearance } from './lib/t
 import { focusDate, onDay, parity, validDate } from './lib/time'
 import type { Target } from './lib/windows'
 import { syncDate } from './ui'
-import { useSchedule } from './useSchedule'
+import { useAppUpdate, useSchedule } from './useSchedule'
 
 function shareUrl(filters: Filters, date: string) {
   const url = new URL(location.pathname, location.origin)
@@ -40,8 +40,9 @@ function initialFilters(profiles: Profile[], home: string) {
 
 export function App({ telegram = false }: { telegram?: boolean }) {
   const sync = useSchedule()
+  const appUpdated = useAppUpdate()
   if (sync.snapshot) return <Timetable snapshot={sync.snapshot} stale={sync.failed} updated={sync.updated}
-    acknowledge={sync.acknowledge} telegram={telegram} />
+    appUpdated={appUpdated} acknowledge={sync.acknowledge} telegram={telegram} />
   return <main className="startup" role="status">
     <img src={`${import.meta.env.BASE_URL}mark.svg`} width={56} height={56} alt="" />
     <h1>Расписание ФПМИ</h1>
@@ -50,8 +51,8 @@ export function App({ telegram = false }: { telegram?: boolean }) {
   </main>
 }
 
-function Timetable({ snapshot, stale, updated, acknowledge, telegram }: {
-  snapshot: Snapshot; stale: boolean; updated: boolean; acknowledge: () => void; telegram: boolean
+function Timetable({ snapshot, stale, updated, appUpdated, acknowledge, telegram }: {
+  snapshot: Snapshot; stale: boolean; updated: boolean; appUpdated: boolean; acknowledge: () => void; telegram: boolean
 }) {
   const data = snapshot.schedule, config = data.semesterConfig
   const [appearance, setAppearance] = useState(readAppearance)
@@ -150,6 +151,7 @@ function Timetable({ snapshot, stale, updated, acknowledge, telegram }: {
   const today = lesson && !panel && date === now.date ? onDay(slots, date, config) : []
   return <div className="shell" data-density={density}>
     {stale && <p className="notice" role="status"><WifiOff size={17} />Сохранённая версия от {syncDate(data.generatedAt)}</p>}
+    {appUpdated && <button className="notice" onClick={() => location.reload()}><RefreshCw size={17} />Доступно обновление. Обновить</button>}
     {updated && <button className="notice" onClick={() => open('diff')}>Расписание обновилось. Изменения ({snapshot.version.diffCount})</button>}
     <Today {...agenda} profile={profileLabel(filters)} count={stats.count} offlineReady={offlineReady}
       settings={() => setSettings(true)} open={open} />

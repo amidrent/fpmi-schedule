@@ -44,3 +44,33 @@ export function useSchedule() {
   }, [])
   return { snapshot, failed, updated, acknowledge: () => setUpdated(false) }
 }
+
+export function useAppUpdate() {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return
+    let hadController = Boolean(navigator.serviceWorker.controller)
+    let disposed = false
+    const onChange = () => {
+      if (disposed) return
+      if (hadController) setReady(true)
+      else hadController = true
+    }
+    const check = () => {
+      if (document.hidden || !navigator.onLine) return
+      void navigator.serviceWorker.getRegistration().then(reg => reg?.update()).catch(() => undefined)
+    }
+    navigator.serviceWorker.addEventListener('controllerchange', onChange)
+    const timer = window.setInterval(check, 30 * 60_000)
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('online', check)
+    return () => {
+      disposed = true
+      clearInterval(timer)
+      navigator.serviceWorker.removeEventListener('controllerchange', onChange)
+      document.removeEventListener('visibilitychange', check)
+      window.removeEventListener('online', check)
+    }
+  }, [])
+  return ready
+}
