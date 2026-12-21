@@ -229,24 +229,27 @@ export function PreviewSheet({ filters, day, data, now, details, saved, save, cl
 
 export function WeekSheet({ data, slots, date, select, now, week, details, close }: AgendaProps & { close: () => void }) {
   const [day, setDay] = useState(date)
-  const [expanded, setExpanded] = useState('')
+  const [expanded, setExpanded] = useState<string[]>([])
   const config = data.semesterConfig
   const strip = useDays(data, slots, day)
   function change(to: string, picked = false) {
     if (!validDate(to)) return
     const next = focusDate(to, config, week)
-    setDay(next); setExpanded(picked ? next : '')
+    setDay(next); setExpanded(picked ? [next] : [])
+  }
+  function toggle(target: string) {
+    setExpanded(prev => prev.includes(target) ? prev.filter(d => d !== target) : [...prev, target])
   }
   function jump(to: string) { select(to); close() }
   return <Sheet title="Вся неделя" close={close} footer={<button className="primary" onClick={() => jump(now.date)}>Сегодня</button>}>
     <WeekNav {...{ day, config, week, change }} today={now.date} />
     <div className="week-list">
       {strip.map(({ day, lessons }) => <section key={day}>
-        <button className="week-day" aria-expanded={expanded === day} disabled={!inTerm(day, config)}
-          onClick={() => setExpanded(expanded === day ? '' : day)}>
+        <button className="week-day" aria-expanded={expanded.includes(day)} disabled={!inTerm(day, config)}
+          onClick={() => toggle(day)}>
           <DayHeading date={day} current={now.date} lessons={lessons} /><ChevronDown size={18} />
         </button>
-        {expanded === day && <>
+        {expanded.includes(day) && <>
           <Lessons lessons={lessons} details={slot => details(slot, day)} time={day === now.date ? now.time : undefined} />
           <button className="primary" onClick={() => jump(day)}>Открыть {dayLabel(day)}</button>
         </>}
