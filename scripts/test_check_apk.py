@@ -142,9 +142,12 @@ class IdentityTests(unittest.TestCase):
 
     def test_exact_package_launcher_version_and_sdks(self):
         gate.check_badging(BADGING, '0.1.0')
-        gate.check_badging(BADGING.replace("sdkVersion:'24'\ntargetSdkVersion:'36'", "sdkVersion:'24' targetSdkVersion:'36'"), '0.1.0')
-        with self.assertRaisesRegex(ValueError, r"got \['25'\].*sdkVersion:'25'"):
-            gate.check_badging(BADGING.replace('24', '25', 1), '0.1.0')
+        gate.check_badging(BADGING.replace("sdkVersion:'24'", "minSdkVersion:'24'"), '0.1.0')
+        gate.check_badging(BADGING.replace("sdkVersion:'24'\ntargetSdkVersion:'36'", "minSdkVersion:'24' targetSdkVersion:'36'"), '0.1.0')
+        with self.assertRaisesRegex(ValueError, r"got \['24', '24'\]"):
+            gate.check_badging(BADGING.replace("sdkVersion:'24'", "sdkVersion:'24'\nminSdkVersion:'24'"), '0.1.0')
+        with self.assertRaisesRegex(ValueError, r"got \['25'\].*minSdkVersion:'25'"):
+            gate.check_badging(BADGING.replace("sdkVersion:'24'", "minSdkVersion:'25'"), '0.1.0')
         for old, wrong in [('io.github.amidrent.fpmi.MainActivity', 'com.google.androidbrowserhelper.trusted.LauncherActivity'),
                            ('MainActivity', 'OtherActivity'), ('amidrent.fpmi', 'amidrent.fpmi.debug'), ('1000', '999'),
                            ('0.1.0', '0.1.1'), ('24', '25'), ('36', '35'), ('launchable-activity:', 'activity:')]:

@@ -109,11 +109,14 @@ def check_badging(report, version):
     require(package.get('versionCode') == str(version_code(version)), 'Wrong APK versionCode')
     require(package.get('versionName') == version, 'Wrong APK versionName')
     require(fields('launchable-activity').get('name') == PACKAGE + '.MainActivity', 'Wrong launcher')
-    for key, value in [('sdkVersion', '24'), ('targetSdkVersion', '36')]:
-        found = re.findall(rf"(?:^|\s){key}:'([0-9]+)'(?=\s|$)", report, re.M)
+    for pattern, label, value in [
+        (r"(?:^|\s)(?:minSdkVersion|sdkVersion):'([0-9]+)'(?=\s|$)", 'minSdkVersion', '24'),
+        (r"(?:^|\s)targetSdkVersion:'([0-9]+)'(?=\s|$)", 'targetSdkVersion', '36'),
+    ]:
+        found = re.findall(pattern, report, re.M)
         if found != [value]:
             lines = [line for line in report.splitlines() if 'sdk' in line.lower()]
-            raise ValueError(f'Wrong {key}: got {found!r}, lines={lines!r}')
+            raise ValueError(f'Wrong {label}: got {found!r}, lines={lines!r}')
 
 
 def check_assets(files):
