@@ -4,6 +4,7 @@ interface WebApp {
   expand?(): void
   setHeaderColor?(color: string): void
   setBackgroundColor?(color: string): void
+  setBottomBarColor?(color: string): void
   safeAreaInset?: Insets
   contentSafeAreaInset?: Insets
   onEvent?(event: string, fn: () => void): void
@@ -19,6 +20,7 @@ function optional(action: () => void) {
 export function telegramTheme(color: string) {
   optional(() => app()?.setHeaderColor?.(color))
   optional(() => app()?.setBackgroundColor?.(color))
+  optional(() => app()?.setBottomBarColor?.(color))
 }
 export function haptic() { optional(() => app()?.HapticFeedback?.selectionChanged()) }
 export function backHandler(close?: () => void) {
