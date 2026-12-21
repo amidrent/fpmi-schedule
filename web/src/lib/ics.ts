@@ -1,4 +1,5 @@
 import type { Schedule, Slot, Week } from './model'
+import { isCapacitor, saveCalendar } from './native'
 import { addDays, effective, knownTime, limits, matchesPhase, parity, weekday } from './time'
 
 const CRLF = '\r\n'
@@ -67,7 +68,8 @@ export function calendar(data: Schedule, slots: Slot[], week: Week = 'all') {
   return { ics: lines.map(fold).join(CRLF) + CRLF, skipped, events }
 }
 
-export function downloadCalendar(ics: string) {
+export async function downloadCalendar(ics: string) {
+  if (isCapacitor()) return saveCalendar(ics)
   const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url

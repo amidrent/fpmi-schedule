@@ -9,6 +9,8 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { version } from './package.json'
+import capacitor from './capacitor.config'
+import session from './src/data/session.json'
 import { shellManifest } from './src/lib/offline'
 
 // Compile the actual Draft 2020-12 contract, not a second hand-maintained
@@ -45,9 +47,25 @@ function browserPwa(base: string) {
   })
 }
 
+function packagedApp(dataBases: readonly string[], links: string[]): Plugin {
+  const policy = [
+    "default-src 'none'", "base-uri 'none'", "form-action 'none'", "script-src 'self'", "worker-src 'none'",
+    "style-src 'self' 'unsafe-inline'", "font-src 'self'", "img-src 'self' data:",
+    `connect-src 'self' ${dataBases.map(base => `${base}data/`).join(' ')}`,
+  ].join('; ')
+  return {
+    name: 'fpmi-apk',
+    transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: policy }, injectTo: 'head-prepend' }],
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'native-links.json', source: JSON.stringify(links) })
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), ['VITE_', 'FPMI_ENDPOINTS_JSON'])
-  const native = ['tauri', 'capacitor'].includes(env.VITE_BUILD_TARGET)
+  const apk = env.VITE_BUILD_TARGET === 'capacitor'
+  const native = apk || env.VITE_BUILD_TARGET === 'tauri'
   const base = native ? '/' : webBasePath(env.VITE_BASE_PATH)
   const input = env.FPMI_ENDPOINTS_JSON
   const endpoints = validateEndpoints(input === undefined ? defaults : JSON.parse(input))
@@ -55,9 +73,16 @@ export default defineConfig(({ mode }) => {
     if (input !== undefined) throw new Error('Use only one endpoint override')
     normalizeHttpsUrl(env.VITE_DATA_BASE_URL)
   }
+  const links = [...Object.values(session.sources), 'https://www.openstreetmap.org/copyright', endpoints.releasesUrl]
   return {
     base,
-    define: { __APP_VERSION__: JSON.stringify(version), __FPMI_ENDPOINTS__: JSON.stringify(endpoints) },
-    plugins: [validators, react(), tailwindcss(), !native && browserPwa(base)],
+    build: apk ? { target: `chrome${capacitor.android!.minWebViewVersion}` } : {},
+    define: {
+      __APP_VERSION__: JSON.stringify(version), __FPMI_ENDPOINTS__: JSON.stringify(endpoints),
+      __FPMI_EXTERNAL_LINKS__: JSON.stringify(links),
+      // themes.ts also uses the Telegram helper. Never probe that host in the APK.
+      ...(apk && { 'window.Telegram': 'undefined' }),
+    },
+    plugins: [validators, react(), tailwindcss(), !native && browserPwa(base), apk && packagedApp(endpoints.dataBases, links)],
   }
 })

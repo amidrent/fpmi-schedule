@@ -66,15 +66,16 @@ function Timetable({ snapshot, stale, updated, appUpdate, onDialogChange, acknow
     const raw = load<unknown>('homeKey', legacy ? profileKey(legacy.filters) : '')
     return typeof raw === 'string' ? raw : ''
   })
-  const [active, setActive] = useState(() => initialFilters(location.search, profiles, home, load('active', null)))
+  const query = isCapacitor() ? '' : location.search
+  const [active, setActive] = useState(() => initialFilters(query, profiles, home, load('active', null)))
   const filters = useMemo(() => active ?? blank(), [active])
   const [time, setTime] = useState<TimeMode>(() => {
-    const demo = new URLSearchParams(location.search).get('demo')
+    const demo = new URLSearchParams(query).get('demo')
     return timeModes.find(([key]) => key === demo)?.[0] ?? 'real'
   })
   const [now, setNow] = useState(() => clockFor(time, data))
   const [date, setDate] = useState(() => {
-    const requested = new URLSearchParams(location.search).get('day')
+    const requested = new URLSearchParams(query).get('day')
     return focusDate(validDate(requested) ? requested : now.date, config, filters.p)
   })
   const [settings, setSettings] = useState(false)
@@ -111,6 +112,7 @@ function Timetable({ snapshot, stale, updated, appUpdate, onDialogChange, acknow
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', refresh) }
   }, [data, now, time, config, date, filters.p])
   useEffect(() => {
+    if (isCapacitor()) return // Keep the privileged WebView at its fixed local entry.
     const url = shareUrl(filters, date)
     const params = new URLSearchParams(location.search)
     if (time !== 'real') url.searchParams.set('demo', time)

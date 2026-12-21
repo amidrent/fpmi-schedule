@@ -1,6 +1,6 @@
 import { endpoints, isReleaseApk, legacyDataRoot, requestPolicy } from './endpoints'
 import type { Snapshot } from './model'
-import type { NativeState } from './nativeState'
+import { byteLimits, parseStrictJson, verifySnapshot, type NativeState } from './nativeState'
 import * as telegram from './telegram'
 
 export type Host = 'web' | 'pwa' | 'telegram' | 'android' | 'ios'
@@ -26,14 +26,23 @@ export const isTauri = () => import.meta.env.VITE_BUILD_TARGET === 'tauri'
 export const isCapacitor = () => import.meta.env.VITE_BUILD_TARGET === 'capacitor'
 export const shareBaseUrl = () => endpoints().shareBaseUrl
 
-// Do not import a native runtime or even probe a plugin on browser hosts.
-// Bind only the seed reader for now. Other capabilities remain unsupported
-// until their corresponding native contracts are implemented.
+declare const __FPMI_EXTERNAL_LINKS__: readonly string[]
+export function approvedLink(url: string) {
+  return url.startsWith('https://') && (__FPMI_EXTERNAL_LINKS__.includes(url)
+    || /^https:\/\/drive\.google\.com\/(drive\/folders\/[\w-]+|file\/d\/[\w-]+\/view)$/.test(url))
+}
+
+// Capacitor injects these methods into the local document before app startup.
+// Do not import a runtime or even probe a plugin on browser hosts.
 interface CapacitorRuntime {
   isNativePlatform(): boolean
   getPlatform(): string
   isPluginAvailable(name: string): boolean
-  Plugins?: { FpmiBridge?: Pick<NativeAdapter, 'readEmbeddedSnapshot'> }
+  Plugins?: { FpmiBridge?: {
+    readEmbeddedSnapshot(): Promise<Record<keyof Snapshot, string>>
+    openExternal?(options: { url: string }): Promise<void>
+    saveCalendar?(options: { ics: string }): Promise<void>
+  } }
 }
 
 export function nativeAdapter(): NativeAdapter {
@@ -51,14 +60,59 @@ export function nativeAdapter(): NativeAdapter {
   }
   const bridge = runtime.Plugins?.FpmiBridge
   if (typeof bridge?.readEmbeddedSnapshot !== 'function') throw new Error('Missing native seed reader')
-  return { host, readEmbeddedSnapshot: bridge.readEmbeddedSnapshot.bind(bridge) }
+  return {
+    host,
+    async readEmbeddedSnapshot() {
+      const raw = await bridge.readEmbeddedSnapshot()
+      return verifySnapshot({
+        version: parseStrictJson(raw.version, byteLimits.version),
+        schedule: parseStrictJson(raw.schedule, byteLimits.schedule),
+        diff: parseStrictJson(raw.diff, byteLimits.diff),
+      })
+    },
+    openExternal: typeof bridge.openExternal === 'function' ? async url => {
+      if (!approvedLink(url)) throw new Error('Unapproved destination')
+      await bridge.openExternal!({ url })
+    } : undefined,
+    saveCalendar: typeof bridge.saveCalendar === 'function' ? ics => bridge.saveCalendar!({ ics }) : undefined,
+  }
+}
+
+// Also covers links inside the lazy map and session sheets. Use the original
+// attribute, not a URL the browser may already have normalized past traversal.
+export function installNativeLinks() {
+  if (!isCapacitor()) return
+  const handle = async (event: MouseEvent) => {
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null
+    if (!link) return
+    event.preventDefault()
+    const url = link.getAttribute('href')!
+    if (!event.isTrusted || !approvedLink(url)) return
+    try {
+      const open = nativeAdapter().openExternal
+      if (!open) throw new Error('Missing external link handler')
+      await open(url)
+    } catch { window.alert('Не удалось открыть ссылку. Проверьте, установлен ли браузер.') }
+  }
+  document.addEventListener('click', handle, true)
+  return () => document.removeEventListener('click', handle, true)
+}
+
+export async function saveCalendar(ics: string) {
+  const save = nativeAdapter().saveCalendar
+  if (!save) throw new Error('Calendar export unavailable')
+  await save(ics)
 }
 
 export function startTelegram(connected: () => void) {
   if (!isCapacitor() && !isTauri()) telegram.startTelegram(connected)
 }
 export function backHandler(close?: () => void) {
-  if (!isCapacitor() && !isTauri()) return telegram.backHandler(close)
+  if (!isCapacitor()) return isTauri() ? undefined : telegram.backHandler(close)
+  if (!close) return
+  const back = (event: Event) => { event.preventDefault(); close() }
+  window.addEventListener('fpmi-back', back)
+  return () => window.removeEventListener('fpmi-back', back)
 }
 export function haptic() {
   if (!isCapacitor() && !isTauri()) telegram.haptic()

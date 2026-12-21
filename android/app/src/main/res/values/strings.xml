@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Расписание ФПМИ</string>
+    <string name="webview_required">Не удалось открыть расписание. Обновите Android System WebView до версии %1$d или новее и снова запустите приложение.</string>
+</resources>

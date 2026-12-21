@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { version } from '../package.json'
 import { App } from '../src/App'
-import { AboutSheet } from '../src/Extras'
+import { AboutSheet, ExportSheet } from '../src/Extras'
+import { blank } from '../src/lib/filters'
 import type { Snapshot } from '../src/lib/model'
 import * as store from '../src/lib/syncStore'
 import { useAppUpdate, useSchedule } from '../src/useSchedule'
 import fixture from './fixtures/native/snapshot.json'
-import { data } from './data'
+import { data, mondaySlot, snapshot } from './data'
 
 const reloadKey = 'fpmi-sw-reloaded'
 const reload = vi.fn()
@@ -89,7 +91,9 @@ describe('native boot and refresh isolation', () => {
   it('renders the verified seed before refresh and never uses browser storage', async () => {
     vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')
     vi.stubGlobal('crypto', webcrypto)
-    const readEmbeddedSnapshot = vi.fn(async () => fixture)
+    const readEmbeddedSnapshot = vi.fn(async () => ({
+      version: JSON.stringify(fixture.version), schedule: JSON.stringify(fixture.schedule), diff: JSON.stringify(fixture.diff),
+    }))
     vi.stubGlobal('Capacitor', {
       isNativePlatform: () => true, getPlatform: () => 'android', isPluginAvailable: () => true,
       Plugins: { FpmiBridge: { readEmbeddedSnapshot } },
@@ -103,11 +107,54 @@ describe('native boot and refresh isolation', () => {
     await act(async () => { await vi.waitFor(() => expect(frame).toHaveBeenCalledOnce()) })
     expect(schedule.snapshot).toEqual(fixture)
     expect(readEmbeddedSnapshot).toHaveBeenCalledOnce()
+    visible(); window.dispatchEvent(new Event('online'))
     expect(fetch).not.toHaveBeenCalled()
     await act(async () => { frame.mock.calls[0][0](0) })
     expect(fetch).toHaveBeenCalledOnce()
     expect(open).not.toHaveBeenCalled()
     expect(schedule.failed).toBe(false)
+  })
+  it('boots the tracked publication in airplane mode and stays usable without IndexedDB or a service worker', async () => {
+    vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')
+    vi.stubGlobal('navigator', { onLine: false, serviceWorker: sw })
+    vi.stubGlobal('crypto', webcrypto)
+    const readEmbeddedSnapshot = vi.fn(async () => Object.fromEntries(
+      ['version', 'schedule', 'diff'].map(name => [name, readFileSync(`public/data/${name}.json`, 'utf8')]),
+    ))
+    vi.stubGlobal('Capacitor', {
+      isNativePlatform: () => true, getPlatform: () => 'android', isPluginAvailable: () => true,
+      Plugins: { FpmiBridge: { readEmbeddedSnapshot } },
+    })
+    const fetch = vi.fn(), open = vi.fn(), frame = vi.fn((_handler: FrameRequestCallback) => 1)
+    vi.stubGlobal('fetch', fetch)
+    vi.stubGlobal('indexedDB', { open })
+    vi.stubGlobal('requestAnimationFrame', frame)
+    await act(async () => { root.render(<ScheduleHarness />) })
+    await act(async () => { await vi.waitFor(() => expect(frame).toHaveBeenCalledOnce(), { timeout: 4_000 }) })
+    await act(async () => { frame.mock.calls[0][0](0) })
+    expect(schedule.snapshot).toEqual(snapshot)
+    expect(schedule.failed).toBe(true)
+    expect(open).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+    expect(sw.getRegistration).not.toHaveBeenCalled()
+  })
+  it('distinguishes picker cancellation, a failed write and a completed calendar export', async () => {
+    vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')
+    const saveCalendar = vi.fn().mockRejectedValueOnce({ code: 'CANCELLED' }).mockRejectedValueOnce(new Error('IO'))
+    vi.stubGlobal('Capacitor', {
+      isNativePlatform: () => true, getPlatform: () => 'android', isPluginAvailable: () => true,
+      Plugins: { FpmiBridge: { readEmbeddedSnapshot: vi.fn(), saveCalendar } },
+    })
+    act(() => root.render(<ExportSheet data={data} slots={[mondaySlot]} filters={blank()} close={vi.fn()} />))
+    const save = document.querySelector<HTMLButtonElement>('button.primary')!
+    expect(save.textContent).toBe('Сохранить .ics')
+    await act(async () => save.click())
+    expect(document.querySelector('[role="status"]')).toBeNull()
+    await act(async () => save.click())
+    expect(status()).toContain('Не удалось сохранить')
+    await act(async () => save.click())
+    expect(status()).toBe('Календарь сохранён')
+    expect(saveCalendar).toHaveBeenCalledTimes(3)
   })
   it('does not treat a missing native updater as SW success, including on controller change', async () => {
     vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')

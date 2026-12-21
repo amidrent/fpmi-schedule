@@ -1,0 +1,63 @@
+import groovy.json.JsonSlurper
+
+apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+apply from: 'icons.gradle'
+
+def web = rootProject.file('../web')
+def webVersion = new JsonSlurper().parse(new File(web, 'package.json')).version
+if (!(webVersion instanceof String && webVersion ==~ /(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){2}/)) {
+    throw new GradleException('Expected canonical X.Y.Z with three components in 0..999')
+}
+def (major, minor, patch) = webVersion.split(/\./).collect { it.toInteger() }
+def code = major * 1_000_000 + minor * 1_000 + patch
+if (code < 1) throw new GradleException('versionCode must be positive')
+
+// Keep the launch window, system bars and adaptive icon on the shared palette.
+def tokens = new File(web, 'src/tokens.css').getText('UTF-8')
+def color = { String selector, String key ->
+    def start = tokens.indexOf(selector + ' {')
+    if (start < 0) throw new GradleException("Missing theme: $selector")
+    def block = tokens.substring(start, tokens.indexOf('}', start))
+    def match = block =~ /--${key}:\s*(#[0-9a-fA-F]{6});/
+    if (!match.find()) throw new GradleException("Missing token: $key in $selector")
+    match.group(1)
+}
+
+android {
+    namespace = 'io.github.amidrent.fpmi'
+    compileSdk = rootProject.ext.compileSdkVersion
+    buildToolsVersion = '36.0.0'
+    defaultConfig {
+        applicationId = 'io.github.amidrent.fpmi'
+        minSdk = rootProject.ext.minSdkVersion
+        targetSdk = rootProject.ext.targetSdkVersion
+        versionName = webVersion
+        versionCode = code
+        testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
+        resValue 'color', 'graphite', color(":root[data-resolved='dark']", 'surface')
+        resValue 'color', 'ground_light', color(":root[data-resolved='light']", 'ground')
+        resValue 'color', 'ground_dark', color(':root', 'swatch-onyx')
+    }
+    buildTypes {
+        release {
+            minifyEnabled = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+}
+
+kotlin { jvmToolchain(21) }
+
+dependencies {
+    implementation project(':capacitor-android')
+    implementation project(':capacitor-cordova-android-plugins')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.activity:activity:$androidxActivityVersion"
+    implementation "androidx.webkit:webkit:$androidxWebkitVersion"
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+}
+
+apply from: 'capacitor.build.gradle'

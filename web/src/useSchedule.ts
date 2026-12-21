@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Snapshot } from './lib/model'
 import { checkApkUpdate, isCapacitor, isTauri, nativeAdapter, type ApkUpdate } from './lib/native'
-import { checkUpdate, readSnapshot, verifySnapshot } from './lib/syncStore'
+import { checkUpdate, readSnapshot } from './lib/syncStore'
 
 export { checkApkUpdate }
 declare const __APP_VERSION__: string
@@ -14,16 +14,17 @@ export function useSchedule() {
     let current: Snapshot | undefined, busy = false, disposed = false
     let frame: number | undefined
     async function refresh() {
-      if (disposed || busy) return
+      if (disposed || busy || frame !== undefined) return
       busy = true
       try {
         if (!current && isCapacitor()) {
           const { readEmbeddedSnapshot } = nativeAdapter()
           if (!readEmbeddedSnapshot) throw new Error('Missing native seed reader')
-          current = await verifySnapshot(await readEmbeddedSnapshot())
+          // The adapter strictly decodes and verifies all three APK assets.
+          current = await readEmbeddedSnapshot()
           if (disposed) return
           setSnapshot(current)
-          frame = requestAnimationFrame(() => void refresh())
+          frame = requestAnimationFrame(() => { frame = undefined; void refresh() })
           return
         }
         if (!current) {

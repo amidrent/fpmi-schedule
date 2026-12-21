@@ -9,6 +9,16 @@ src-tauri/node_modules/
 src-tauri/target/
 src-tauri/gen/android/
 src-tauri/gen/schemas/
+android/.gradle/
+android/.kotlin/
+android/.idea/
+android/local.properties
+android/build/
+android/app/build/
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.*.json
+android/app/src/main/res/xml/config.xml
+android/capacitor-cordova-android-plugins/
 *.keystore
 *.jks
 *.tsbuildinfo

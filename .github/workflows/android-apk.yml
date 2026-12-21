@@ -2,92 +2,118 @@ name: Android APK
 
 on:
   workflow_dispatch:
+  pull_request:
   push:
     branches: [main]
     paths:
-      - 'android-twa/**'
-      - 'web/package.json'
-      - 'web/public/icon-512.png'
+      - 'android/**'
+      - 'config/**'
+      - 'web/**'
+      - 'scripts/check_apk.py'
+      - 'scripts/test_check_apk.py'
+      - 'scripts/verify_native.sh'
       - '.github/workflows/android-apk.yml'
 
 permissions:
   contents: read
 
-jobs:
-  apk:
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Require release signing credentials
-        env:
-          CONFIGURED: >-
-            ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' &&
-                secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
-        run: |
-          if [[ "$CONFIGURED" != true ]]; then
-            echo '::error::All four Android release signing secrets are required.'
-            exit 1
-          fi
+defaults:
+  run:
+    shell: bash
 
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      SIGNABLE: >-
+        ${{ github.repository == 'amidrent/fpmi-schedule' && github.ref == 'refs/heads/main' && github.ref_protected &&
+        (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.23.5'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Explain unsigned main builds
+        if: github.ref == 'refs/heads/main' && !github.ref_protected
+        run: echo '::warning::The main branch is not protected. Only an unsigned APK will be uploaded.'
+      - name: Test release gates
+        run: python3 -m unittest discover -s scripts -p 'test_check_apk.py'
+      - name: Verify offline assets, run Android tests and lint, build unsigned release
+        run: bash scripts/verify_native.sh
+      - name: Align and verify the unsigned APK
+        run: |
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          for tool in aapt2 zipalign; do test -x "$tools/$tool"; done
+          export PATH="$tools:$PATH"
+          apk="$RUNNER_TEMP/fpmi-schedule-unsigned.apk"
+          zipalign -P 16 -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk "$apk"
+          python3 scripts/check_apk.py unsigned "$apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.SIGNABLE == 'true' && 'unsigned-apk-for-signing' || 'fpmi-schedule-android-apk' }}
+          path: ${{ runner.temp }}/fpmi-schedule-unsigned.apk
+          if-no-files-found: error
+          retention-days: ${{ env.SIGNABLE == 'true' && 1 || 14 }}
+
+  # Fresh runner: no npm, Gradle, PR code or shared build caches at signing time.
+  sign:
+    needs: build
+    if: >-
+      github.repository == 'amidrent/fpmi-schedule' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+          java-version: '21'
+      - uses: actions/download-artifact@v8
         with:
-          gradle-version: '9.6.1'
-      - name: Check the runner's Android SDK
+          name: unsigned-apk-for-signing
+          path: ${{ runner.temp }}
+      - name: Require pinned Android tools
         run: |
-          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          for tool in aapt2 zipalign apksigner; do test -x "$tools/$tool"; done
+          for tool in aapt2 apksigner zipalign; do test -x "$tools/$tool"; done
           echo "$tools" >> "$GITHUB_PATH"
-
-      - name: Build unsigned TWA
-        working-directory: android-twa
-        run: gradle --no-daemon :app:assembleRelease :app:lintRelease
-
-      - name: Align and sign outside Gradle
+      - name: Check signing flags, APK identity and all published versions including prereleases
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HAS_ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          HAS_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+          HAS_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' }}
+          HAS_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD != '' }}
+        run: python3 scripts/check_apk.py preflight "$RUNNER_TEMP/fpmi-schedule-unsigned.apk"
+      - name: Sign outside Gradle
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           umask 077
-          cp android-twa/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/unsigned.apk"
-          zipalign -P 16 -f 4 "$RUNNER_TEMP/unsigned.apk" "$RUNNER_TEMP/aligned.apk"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          unset ANDROID_KEYSTORE_BASE64
           apksigner sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
-            --out "$RUNNER_TEMP/fpmi-schedule.apk" "$RUNNER_TEMP/aligned.apk"
+            --out "$RUNNER_TEMP/fpmi-schedule.apk" "$RUNNER_TEMP/fpmi-schedule-unsigned.apk"
       - name: Remove the temporary keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
-
-      - name: Verify release identity, alignment and size
-        run: |
-          apk="$RUNNER_TEMP/fpmi-schedule.apk"
-          expected='07:19:2C:47:A6:3F:7D:02:AB:C4:39:62:D3:37:B2:3D:2B:0B:7A:49:93:BD:A6:42:05:85:3A:AE:E5:D7:19:E7'
-          report=$(apksigner verify --verbose --print-certs "$apk")
-          digest=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest: / {print $NF}' <<< "$report")
-          if [[ "${digest^^}" != "${expected//:/}" ]]; then
-            echo '::error::APK signer does not match the Digital Asset Links certificate.'
-            exit 1
-          fi
-          zipalign -c -P 16 4 "$apk"
-          badging=$(aapt2 dump badging "$apk")
-          [[ "$badging" == "package: name='io.github.amidrent.fpmi' "* ]]
-          grep -F "launchable-activity: name='com.google.androidbrowserhelper.trusted.LauncherActivity'" <<< "$badging"
-          size=$(stat -c %s "$apk")
-          echo "Signed APK: $size bytes"
-          (( size < 10 * 1024 * 1024 ))
-
+      - name: Verify release certificate, alignment, assets, package, launcher, version and size
+        run: python3 scripts/check_apk.py signed "$RUNNER_TEMP/fpmi-schedule.apk"
       - uses: actions/upload-artifact@v7
         with:
           name: fpmi-schedule-android-apk

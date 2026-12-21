@@ -1,10 +1,47 @@
-import { describe, expect, it } from 'vitest'
-import { calendar, fold } from '../src/lib/ics'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { calendar, downloadCalendar, fold } from '../src/lib/ics'
 import type { Slot } from '../src/lib/model'
 import { data, mondaySlot } from './data'
 
 const unfold = (ics: string) => ics.replaceAll('\r\n ', '')
 const biweekly: Slot = { ...mondaySlot, phase: 'even', bounds: { from: '2026-09-09', to: '2026-10-15' } }
+
+describe('calendar export destination', () => {
+  afterEach(() => {
+    vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers()
+  })
+  it('uses the system picker and never falls back to a blob on missing, cancelled or failed native saves', async () => {
+    vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')
+    const blob = vi.spyOn(URL, 'createObjectURL'), saveCalendar = vi.fn()
+    const FpmiBridge = { readEmbeddedSnapshot: vi.fn(), saveCalendar: undefined as typeof saveCalendar | undefined }
+    vi.stubGlobal('window', { Capacitor: {
+      isNativePlatform: () => true, getPlatform: () => 'android', isPluginAvailable: () => true, Plugins: { FpmiBridge },
+    } })
+    const { ics } = calendar(data, [mondaySlot])
+    await expect(downloadCalendar(ics)).rejects.toThrow('unavailable')
+    FpmiBridge.saveCalendar = saveCalendar
+    for (const reason of [{ code: 'CANCELLED' }, new Error('IO')]) {
+      saveCalendar.mockRejectedValueOnce(reason)
+      await expect(downloadCalendar(ics)).rejects.toBe(reason)
+    }
+    await downloadCalendar(ics)
+    expect(saveCalendar).toHaveBeenLastCalledWith({ ics })
+    expect(blob).not.toHaveBeenCalled()
+  })
+  it('retains the browser download and releases its temporary object URL', async () => {
+    vi.stubEnv('VITE_BUILD_TARGET', '')
+    vi.useFakeTimers()
+    const click = vi.fn(), link = { click, href: '', download: '' }
+    vi.stubGlobal('document', { createElement: () => link })
+    const revoke = vi.spyOn(URL, 'revokeObjectURL')
+    await downloadCalendar(calendar(data, [mondaySlot]).ics)
+    expect(click).toHaveBeenCalledOnce()
+    expect(link.download).toBe('fpmi.ics')
+    expect(link.href).toMatch(/^blob:/)
+    vi.advanceTimersByTime(30_000)
+    expect(revoke).toHaveBeenCalledWith(link.href)
+  })
+})
 
 describe('RFC 5545', () => {
   it('finds the first matching anchored Monday after a mid-week bound and writes UTC UNTIL', () => {

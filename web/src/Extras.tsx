@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react'
 import { ArrowRight, ExternalLink, RefreshCw, RotateCcw, Share2 } from 'lucide-react'
+import { endpoints } from './lib/endpoints'
 import { matches, type Filters } from './lib/filters'
 import { calendar, downloadCalendar } from './lib/ics'
 import type { Diff, MutableField, Schedule, Slot, Snapshot } from './lib/model'
+import { isCapacitor } from './lib/native'
 import { dayLabel, days, effective, timeLabel } from './lib/time'
 import { groupSummary, numberLabel } from './lib/agenda'
 import { cleanName, profileLabel, subjectChoices } from './lib/profiles'
@@ -34,7 +36,10 @@ export function AboutSheet({ data, url, close, replay, update }: {
     <p>{numberLabel(data.slots.length, 'занятие', 'занятия', 'занятий')} за {data.semesterConfig.year} учебный год</p>
     <p className="note">Обновлено {new Date(data.generatedAt).toLocaleString('ru-RU', { timeZone: 'Europe/Minsk', dateStyle: 'long', timeStyle: 'short' })}</p>
     <span role="status" className="sr-only">{message || version}</span>
-    {update.apk ? <a className="row" href={update.apk.apkUrl} target="_blank" rel="noreferrer">
+    {isCapacitor() ? <a className="row" href={endpoints().releasesUrl} target="_blank" rel="noopener noreferrer">
+      <span className="row-label">Версии приложения<small>APK {update.version}, веб-версия {update.version}</small></span>
+      <ExternalLink size={18} />
+    </a> : update.apk ? <a className="row" href={update.apk.apkUrl} target="_blank" rel="noreferrer">
       <span className="icon-well"><RefreshCw size={20} /></span>
       <span className="row-label">Скачать обновление<small>{message}</small></span>
       <span className="row-value">Сейчас {update.version}</span><ExternalLink size={17} />
@@ -52,13 +57,25 @@ export function AboutSheet({ data, url, close, replay, update }: {
 
 export function ExportSheet({ data, slots, filters, close }: { data: Schedule; slots: Slot[]; filters: Filters; close: () => void }) {
   const { ics, events, skipped } = useMemo(() => calendar(data, slots, filters.p), [data, slots, filters.p])
+  const [saving, setSaving] = useState(false)
+  const [status, setStatus] = useState('')
+  async function download() {
+    setSaving(true); setStatus('')
+    try {
+      await downloadCalendar(ics)
+      if (isCapacitor()) setStatus('Календарь сохранён')
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code !== 'CANCELLED') setStatus('Не удалось сохранить календарь. Попробуйте ещё раз.')
+    } finally { setSaving(false) }
+  }
   return <Sheet title="Экспорт в календарь" close={close}>
     <h3>{profileLabel(filters)}</h3>
     {filters.a.length > 0 && <p className="note">Предметы: {subjectChoices(filters.a).map(([label]) => label).join(', ')}</p>}
     <p>{dayLabel(data.semesterConfig.semesterStart, 'long')} — {dayLabel(data.semesterConfig.semesterEnd, 'long')}</p>
     <p className="note">Событий и серий: {events}. Время Минска. Файл содержит занятия за семестр, соответствующие фильтрам.</p>
     {!!skipped && <p className="note">Пропущено занятий: {skipped}. Не удалось однозначно определить даты, неделю или время.</p>}
-    <button className="primary w-full" disabled={!events} onClick={() => downloadCalendar(ics)}>Скачать .ics</button>
+    <button className="primary w-full" disabled={!events || saving} onClick={download}>{isCapacitor() ? 'Сохранить .ics' : 'Скачать .ics'}</button>
+    {status && <p className="note" role="status">{status}</p>}
   </Sheet>
 }
 
