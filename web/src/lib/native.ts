@@ -24,7 +24,7 @@ export interface NativeAdapter {
 
 export const isTauri = () => import.meta.env.VITE_BUILD_TARGET === 'tauri'
 export const isCapacitor = () => import.meta.env.VITE_BUILD_TARGET === 'capacitor'
-export const publicSiteUrl = () => endpoints().publicSiteUrl
+export const shareBaseUrl = () => endpoints().shareBaseUrl
 
 // Do not import a native runtime or even probe a plugin on browser hosts.
 // Bind only the seed reader for now. Other capabilities remain unsupported

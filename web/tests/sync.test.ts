@@ -29,7 +29,10 @@ function servePublication(base: string, source = snapshot) {
 }
 
 describe('native schedule sync', () => {
-  beforeEach(() => { vi.stubEnv('VITE_DATA_BASE_URL', remote) })
+  beforeEach(() => {
+    vi.stubEnv('VITE_BUILD_TARGET', 'tauri')
+    vi.stubEnv('VITE_DATA_BASE_URL', remote)
+  })
 
   it('fetches one complete remote publication and rechecks only the marker when unchanged', async () => {
     vi.stubEnv('VITE_DATA_BASE_URL', remote.slice(0, -1))

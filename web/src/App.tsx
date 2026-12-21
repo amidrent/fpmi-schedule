@@ -13,7 +13,7 @@ import { clockFor, handoff, timeModes, type TimeMode } from './lib/agenda'
 import { blank, encode, matches, type Filters, type Profile } from './lib/filters'
 import type { Slot, Snapshot } from './lib/model'
 import { cleanName, filterStats, initialFilters, pin, profileKey, profileLabel, subjectsFor, validProfiles, type Density } from './lib/profiles'
-import { backHandler, haptic, isCapacitor, isTauri, publicSiteUrl } from './lib/native'
+import { backHandler, haptic, isCapacitor, isTauri, shareBaseUrl } from './lib/native'
 import { applyTheme, load, readAppearance, save, type Appearance } from './lib/themes'
 import { focusDate, onDay, parity, validDate } from './lib/time'
 import { lessonPeriod, type Target } from './lib/windows'
@@ -183,7 +183,7 @@ function Timetable({ snapshot, stale, updated, appUpdate, onDialogChange, acknow
     {panel === 'calendar' && <ExportSheet {...{ data, slots, filters, close }} />}
     {panel === 'diff' && <DiffSheet {...{ snapshot, filters, close }} />}
     {panel === 'time' && <TimeSheet time={time} change={changeTime} close={close} />}
-    {panel === 'about' && <AboutSheet data={data} update={appUpdate} url={shareUrl(filters, date, publicSiteUrl()).href}
+    {panel === 'about' && <AboutSheet data={data} update={appUpdate} url={shareUrl(filters, date, shareBaseUrl()).href}
       close={close} replay={() => { setSettings(false); setPanel('tour') }} />}
     {panel === 'tour' && <Onboarding close={() => { save('tourDone', true); close() }} />}
     {panel === 'rooms' && <Rooms {...{ data, date, now, preview, close }} />}

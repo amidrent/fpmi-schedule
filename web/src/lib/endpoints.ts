@@ -2,7 +2,7 @@ export interface Endpoints {
   readonly dataBases: readonly string[]
   readonly otaManifestUrls: readonly string[]
   readonly releasesUrl: string
-  readonly publicSiteUrl: string
+  readonly shareBaseUrl: string
 }
 
 // This module also runs in Vite's config process. Only the validated document is
@@ -23,13 +23,13 @@ export function normalizeHttpsUrl(value: unknown, directory = true): string {
     || labels.some(label => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label) || label.startsWith('xn--'))) throw invalid()
   const url = new URL(value)
   if (url.origin !== `https://${host}` || url.pathname !== path || (!directory && path.endsWith('/'))) throw invalid()
-  const trimmed = path.replace(/\/+$/, '')
-  if (trimmed.includes('//') || trimmed.split('/').some(part => part === '.' || part === '..')) throw invalid()
+  const trimmed = path.endsWith('/') ? path.slice(0, -1) : path
+  if (trimmed.endsWith('/') || trimmed.includes('//') || trimmed.split('/').some(part => part === '.' || part === '..')) throw invalid()
   return url.origin + trimmed + (directory ? '/' : '')
 }
 
 export function validateEndpoints(value: unknown): Endpoints {
-  const keys = ['dataBases', 'otaManifestUrls', 'releasesUrl', 'publicSiteUrl']
+  const keys = ['dataBases', 'otaManifestUrls', 'releasesUrl', 'shareBaseUrl']
   if (!value || typeof value !== 'object' || Object.keys(value).length !== keys.length || !keys.every(k => Object.hasOwn(value, k))) {
     throw new Error('Invalid endpoint configuration')
   }
@@ -40,7 +40,7 @@ export function validateEndpoints(value: unknown): Endpoints {
   }
   return {
     dataBases: channel(config.dataBases, true), otaManifestUrls: channel(config.otaManifestUrls, false),
-    releasesUrl: normalizeHttpsUrl(config.releasesUrl), publicSiteUrl: normalizeHttpsUrl(config.publicSiteUrl),
+    releasesUrl: normalizeHttpsUrl(config.releasesUrl), shareBaseUrl: normalizeHttpsUrl(config.shareBaseUrl),
   }
 }
 
@@ -57,7 +57,8 @@ export const requestPolicy = {
 } as const satisfies RequestInit
 
 export function webBasePath(value = '') {
-  const path = value.replace(/^\/+|\/+$/g, '')
+  if (value.includes('//')) throw new Error('Invalid web base path')
+  const path = value.replace(/^\/|\/$/g, '')
   if (!path) return '/'
   if (!path.split('/').every(s => /^[a-zA-Z0-9._~-]+$/.test(s) && s !== '.' && s !== '..')) throw new Error('Invalid web base path')
   return `/${path}/`
@@ -72,5 +73,6 @@ export function dataRoots() {
   if (import.meta.env.VITE_BUILD_TARGET === 'capacitor') return endpoints().dataBases
   // Preserve the Tauri bundle when no remote is configured. Browser subpaths,
   // previews and Telegram stay under their own service worker scope by default.
-  return [legacyDataRoot() ?? import.meta.env.BASE_URL]
+  if (import.meta.env.VITE_BUILD_TARGET === 'tauri') return [legacyDataRoot() ?? import.meta.env.BASE_URL]
+  return [import.meta.env.BASE_URL]
 }

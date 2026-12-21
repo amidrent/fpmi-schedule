@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { backHandler, checkApkUpdate, haptic, nativeAdapter, publicSiteUrl, startTelegram } from '../src/lib/native'
+import { backHandler, checkApkUpdate, haptic, nativeAdapter, shareBaseUrl, startTelegram } from '../src/lib/native'
 import fixture from './fixtures/native/snapshot.json'
 
 const runtime = () => ({
@@ -113,6 +113,6 @@ describe('platform boundary', () => {
     vi.stubGlobal('Capacitor', cap)
     expect(nativeAdapter().readState).toBeUndefined()
     expect(cap.isNativePlatform).not.toHaveBeenCalled()
-    expect(publicSiteUrl()).toBe('https://amidrent.github.io/fpmi-schedule/')
+    expect(shareBaseUrl()).toBe('https://amidrent.github.io/fpmi-schedule/')
   })
 })

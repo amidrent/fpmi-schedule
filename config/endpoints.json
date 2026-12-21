@@ -2,5 +2,5 @@
   "dataBases": ["https://amidrent.github.io/fpmi-schedule/"],
   "otaManifestUrls": [],
   "releasesUrl": "https://github.com/amidrent/fpmi-schedule/releases/",
-  "publicSiteUrl": "https://amidrent.github.io/fpmi-schedule/"
+  "shareBaseUrl": "https://amidrent.github.io/fpmi-schedule/"
 }
