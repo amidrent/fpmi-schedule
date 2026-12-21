@@ -167,9 +167,9 @@ describe('Capacitor state bridge', () => {
       expect(bridge.confirmBoot).toHaveBeenCalledTimes(1)
       expect(document.documentElement.dataset.palette).toBe('stone')
       expect(container.querySelector('[data-density="compact"]')).not.toBeNull()
-      expect(container.querySelector('.profile-bar')!.textContent).toContain('1 курс, 2')
+      expect(container.querySelector('.dashboard')!.getAttribute('aria-description')).toContain('1 курс, 2')
       expect(container.querySelector('dialog')).toBeNull()
-      click('button[aria-label="Поиск"]')
+      click('.search-trigger')
       const input = container.querySelector('input[type="search"]')!
       act(() => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'T1')
