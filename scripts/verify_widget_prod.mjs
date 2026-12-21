@@ -50,7 +50,7 @@ async function inspect(page, label) {
     const onest = [scope, ...scope.querySelectorAll('button, input, h1, h2')].every(el => getComputedStyle(el).fontFamily.startsWith('Onest'))
     const forbidden = document.body.innerText.match(/[·→]/gu) ?? []
     const bodyNums = getComputedStyle(document.body).fontVariantNumeric
-    const badTabular = [...scope.querySelectorAll('h1, h2, .profile-bar, .metric-pill, .dial, .room, button, .calendar, .month-grid span, .session-window *, .session-schedules a, .session-credits :not(.times), .tour-card *')].filter(el =>
+    const badTabular = [...scope.querySelectorAll('h1, h2, .search-trigger, .metric-pill, .dial, .room, button, .calendar, .month-grid span, .session-window *, .session-schedules a, .session-credits :not(.times), .tour-card *')].filter(el =>
       getComputedStyle(el).fontVariantNumeric !== 'proportional-nums').map(el => el.className || el.tagName)
     const badTimes = [...scope.querySelectorAll('.times')].filter(el =>
       getComputedStyle(el).fontVariantNumeric !== 'proportional-nums').length
@@ -366,7 +366,7 @@ async function checkPlanGestures(page, save) {
 }
 
 async function openSearch(page) {
-  await page.getByRole('button', { name: 'Поиск', exact: true }).click()
+  await page.getByRole('button', { name: 'Поиск по расписанию', exact: true }).click()
   await inspect(page, 'search')
   const input = page.getByRole('searchbox')
   const layout = await input.evaluate(el => {
@@ -450,7 +450,7 @@ async function checkKeyboard(page, input, schedule) {
 async function homeState(page) {
   return page.evaluate(() => ({
     url: location.href, active: localStorage.getItem('fpmi:active'), home: localStorage.getItem('fpmi:homeKey'),
-    profile: document.querySelector('.profile-bar').textContent, cards: document.querySelector('.dashboard').innerHTML,
+    profile: document.querySelector('.dashboard').getAttribute('aria-description'), cards: document.querySelector('.dashboard').innerHTML,
   }))
 }
 
@@ -466,7 +466,7 @@ async function tourClosed(page) {
   assert.equal(await page.locator('.masthead > .icon:focus').count(), 1, 'Restore focus to Settings')
 }
 
-const tourTargets = ['.profile-bar', '.carousel', '.dashboard .day-strip', '.actions', '.masthead > .icon']
+const tourTargets = ['.search-trigger', '.carousel', '.dashboard .day-strip', '.actions', '.masthead > .icon']
 async function checkTourStep(page, step, label) {
   await inspect(page, label)
   const card = page.locator('.tour-card')
@@ -633,7 +633,7 @@ async function auditPreview(create, go, schedule) {
   assert.equal(await title(), 'Свободные аудитории')
   await click('521'); assert.equal(await title(), 'Ауд. 521'); await unchanged()
   await click('Назад'); assert.equal(await title(), 'Свободные аудитории'); await click('Закрыть')
-  await click('Поиск')
+  await click('Поиск по расписанию')
   for (const [code, text] of [['dates-ambiguous', 'Даты требуют уточнения'], ['bounds-ambiguous', 'Период занятий требует уточнения'], ['explicit', 'Только:']]) {
     const slots = schedule.slots.filter(s => code === 'explicit' ? s.explicitDates.length : s.ambiguities.includes(code))
     const count = name => schedule.slots.filter(s => s.discipline.includes(name)).length
@@ -656,8 +656,8 @@ async function auditPreview(create, go, schedule) {
     assert.ok(found, `Missing visible lesson note: ${code}`)
   }
   await click('Закрыть'); await unchanged()
-  await go(page, '?demo=class'); assert.equal(await page.locator('.profile-bar').innerText(), home.profile)
-  await click(home.profile); await click('Ауд. 521')
+  await go(page, '?demo=class'); assert.equal(await page.locator('.dashboard').getAttribute('aria-description'), home.profile)
+  await click('Настройки'); await click('Сменить'); await click('Ауд. 521')
   assert.deepEqual(JSON.parse((await homeState(page)).active).r, ['ГК 521'], 'An explicit saved profile switch must still persist')
   await page.context().close()
   console.log('Previews: search, room 521, teacher, group, stream, nested lessons, windows, Telegram Back, bookmarks, unchanged home and real notes: PASS')
@@ -842,7 +842,7 @@ async function auditCampus(create, go, schedule, save) {
     await button(/^ФПМИ \(ГК\)/u).tap(); await active('План этажа'); await dialog.locator('.cad-plan').waitFor()
   }
   await click('Закрыть')
-  await page.getByRole('button', { name: 'Поиск', exact: true }).click()
+  await page.getByRole('button', { name: 'Поиск по расписанию', exact: true }).click()
   await dialog.getByRole('searchbox').fill('ГК 521а'); await dialog.locator('.result').first().click()
   assert.equal(await button('Показать на плане').locator('.lucide-door-open').count(), 1)
   await click('Показать на плане'); await active('План этажа'); await active('5 этаж'); await lessonRoom('521а')
@@ -972,18 +972,18 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     await go(page, '')
     assert.equal(await dialog.getAttribute('aria-label'), 'Выберите профиль')
     assert.ok(await button('Студент').evaluate(el => el === document.activeElement), 'First run focuses the role, not dismissal')
-    assert.equal(await page.locator('.profile-bar').innerText(), 'Весь факультет')
+    assert.equal(await page.locator('.dashboard').getAttribute('aria-description'), 'Весь факультет')
     assert.doesNotMatch(await dialog.innerText(), /12А/u)
     assert.equal(await dialog.locator('.number-grid [aria-pressed=true], .favorites').count(), 0)
     await audit('first-run')
     await click('Б'); await click('1Б')
     assert.equal(await dialog.getAttribute('aria-label'), 'Обучение')
     await click('Пропустить'); await tourClosed(page)
-    assert.equal(await page.locator('.profile-bar').innerText(), '1 курс, 1Б')
+    assert.equal(await page.locator('.dashboard').getAttribute('aria-description'), '1 курс, 1Б')
     // Reload the bare URL, not the shared URL written by history.replaceState.
     await go(page, '')
     assert.equal(await dialog.count(), 0)
-    assert.equal(await page.locator('.profile-bar').innerText(), '1 курс, 1Б')
+    assert.equal(await page.locator('.dashboard').getAttribute('aria-description'), '1 курс, 1Б')
     console.log('First run: faculty, no preselected group or bookmarks, picker, group persisted on bare reload: PASS')
 
     await go(page, dark)
@@ -1027,7 +1027,7 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     await click('Камень'); await click('Тёмная'); await click('Компактно')
     await page.reload(); await page.locator('[data-density=compact]').waitFor(); await assertTheme(page, 'stone', 'dark')
     await click('Настройки'); await click('Графит'); await click('Стандарт'); await click('Б'); await click('Чётная')
-    await click('Назад'); assert.equal(await page.locator('.profile-bar').innerText(), '1 курс, 12Б')
+    await click('Назад'); assert.equal(await page.locator('.dashboard').getAttribute('aria-description'), '1 курс, 12Б')
     assert.equal(new URL(page.url()).searchParams.get('p'), 'even')
     await click('Настройки'); await click('А'); await click('Авто'); await click('Назад')
     await click(/^Ранее сегодня/); await audit('earlier'); await click(/^Ранее сегодня/)
@@ -1066,19 +1066,19 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     await click('Аудитории'); await close()
     await click('Общие окна'); await click('Регулярно'); await close()
 
-    await click('1 курс, 12А'); await audit('picker'); await click('Преподаватель')
+    await click('Настройки'); await click('Сменить'); await audit('picker'); await click('Преподаватель')
     await dialog.getByRole('searchbox').fill(teacher); await click(teacher)
     await click('Настройки'); await click(/^Сохранённые профили/); await audit('save')
     await click('Сохранить профиль'); await audit('saved')
     await click(`При запуске: ${teacher}`); await click('1 курс, 12А')
-    await go(page, '?demo=class'); assert.equal(await page.locator('.profile-bar').innerText(), teacher)
+    await go(page, '?demo=class'); assert.equal(await page.locator('.dashboard').getAttribute('aria-description'), teacher)
     await click('Настройки'); await click(/^Сохранённые профили/); await click('1 курс, 12А')
     await page.reload(); await click('Настройки'); await click(/^Сохранённые профили/)
-    await click(teacher); assert.equal(await page.locator('.profile-bar').innerText(), teacher)
+    await click(teacher); assert.equal(await page.locator('.dashboard').getAttribute('aria-description'), teacher)
     await click('Настройки'); await click(/^Сохранённые профили/); await click(`Удалить ${teacher}`)
     assert.equal(await button(`Удалить ${teacher}`).count(), 0); await click('1 курс, 12А')
-    await click('1 курс, 12А'); await click('2'); await click('Б'); await click('1Б')
-    await click('2 курс, 1Б'); await click('1 курс, 12А')
+    await click('Настройки'); await click('Сменить'); await click('2'); await click('Б'); await click('1Б')
+    await click('Настройки'); await click('Сменить'); await click('1 курс, 12А')
     const query = await openSearch(page)
     await audit('search-top-dark')
     await checkKeyboard(page, query, schedule)
@@ -1134,7 +1134,7 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     }
     await page.context().setOffline(true)
     await page.reload({ waitUntil: 'domcontentloaded' }); await page.locator('.lesson').first().waitFor(); await audit('offline')
-    await click('Поиск'); await query.fill(teacher); await page.locator('.result').first().waitFor(); await audit('offline-search'); await close()
+    await click('Поиск по расписанию'); await query.fill(teacher); await page.locator('.result').first().waitFor(); await audit('offline-search'); await close()
     await checkSession(page, 'offline reload')
     console.log('Palettes, system mode, profiles, search, filters, rooms, windows, .ics, diff, Onest precache, offline reload and session: PASS')
     if (publish) await publish(page)
@@ -1143,10 +1143,10 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     await narrow.getByRole('button', { name: 'Закрыть' }).click()
     await narrow.getByRole('dialog', { name: 'Обучение' }).waitFor()
     await narrow.keyboard.press('Escape'); await tourClosed(narrow)
-    assert.equal(await narrow.locator('.profile-bar').innerText(), 'Весь факультет')
+    assert.equal(await narrow.locator('.dashboard').getAttribute('aria-description'), 'Весь факультет')
     await go(narrow, ''); await inspect(narrow, 'real-time 320px')
     assert.equal(await narrow.getByRole('dialog').count(), 0)
-    assert.equal(await narrow.locator('.profile-bar').innerText(), 'Весь факультет')
+    assert.equal(await narrow.locator('.dashboard').getAttribute('aria-description'), 'Весь факультет')
     await openSearch(narrow); await narrow.keyboard.press('Escape')
     await narrow.getByRole('button', { name: 'Настройки' }).click(); await inspect(narrow, 'settings 320px')
     assert.match(await narrow.getByRole('dialog').innerText(), /Реальное/)

@@ -56,12 +56,15 @@ describe('temporary schedules', { timeout: 20_000 }, () => {
       const url = location.href, dashboard = document.querySelector('.dashboard')!.innerHTML
       function unchanged() {
         expect(location.href).toBe(url)
-        expect(document.querySelector('.profile-bar')!.textContent).toBe(initialProfile.name)
+        expect(document.querySelector('.dashboard')!.getAttribute('aria-description')).toBe(initialProfile.name)
         expect(document.querySelector('.dashboard')!.innerHTML).toBe(dashboard)
         expect(JSON.parse(localStorage.getItem('fpmi:active')!)).toEqual(initialProfile.filters)
         expect(JSON.parse(localStorage.getItem('fpmi:homeKey')!)).toBe(home)
       }
-      click(document.querySelector('[aria-label="Поиск"]')!)
+      const searchTrigger = document.querySelector<HTMLButtonElement>('.masthead > .search-trigger')!
+      expect(searchTrigger.textContent).toBe('Поиск по расписанию')
+      expect(document.querySelectorAll('.masthead button')).toHaveLength(2)
+      click(searchTrigger)
       const search = top().querySelector('input')!
       act(() => {
         search.setRangeText(query)

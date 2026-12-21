@@ -145,12 +145,11 @@ export function Today({ data, slots, date, week, now, select, details, open, set
   return <>
     <header className="masthead">
       <button className="circle icon" aria-label="Настройки" onClick={settings}><Settings size={23} /></button>
-      <div className="profile-bar">
-        <button onClick={() => open('profile')}><span>{profile}</span></button>
-        <button className="icon" aria-label="Поиск" onClick={() => open('search')}><Search size={22} /></button>
-      </div>
+      <button className="search-trigger" onClick={() => open('search')}>
+        <Search size={22} aria-hidden="true" />Поиск по расписанию
+      </button>
     </header>
-    <main aria-label="Сегодня" className="dashboard">
+    <main aria-label="Сегодня" aria-description={profile} className="dashboard">
       <Widgets {...{ data, slots, lessons, date, week, now, open, details }} />
       <DayStrip {...{ strip, date, config, go }} today={now.date} />
       <section className="agenda surface" aria-label="Расписание" {...swipe}>

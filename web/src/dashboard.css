@@ -1,15 +1,13 @@
 .masthead {
-  display: flex; align-items: center; justify-content: space-between; gap: 18px;
+  display: flex; align-items: center; gap: 12px;
   padding: 12px 0 14px;
 }
 .masthead .icon { width: 46px; height: 46px; color: var(--soft-ink); }
-.profile-bar { display: flex; align-items: center; min-width: 0; border-radius: var(--pill); }
-.profile-bar button:first-child {
-  min-width: 44px; height: 46px; padding-left: 20px; padding-right: 8px;
-  font-size: 1.03125rem; letter-spacing: -.015em; font-weight: 600; border-radius: var(--pill);
+.search-trigger {
+  display: flex; flex: 1; align-items: center; gap: 10px;
+  height: 46px; padding-inline: 16px; border-radius: var(--pill);
+  color: var(--soft-ink); font-size: 1rem; font-weight: 500; letter-spacing: -.015em;
 }
-.profile-bar button:first-child span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.profile-bar .icon { margin-right: 5px; }
 .dashboard { display: grid; gap: var(--section-gap); grid-template-columns: minmax(0, 1fr); }
 .carousel {
   display: flex; gap: var(--section-gap); margin: -10px calc(-1 * var(--right)) -10px calc(-1 * var(--left));
@@ -141,6 +139,7 @@
 [data-density='compact'] .lesson { min-height: 60px; padding-block: 10px; font-size: .9375rem; }
 [data-density='compact'] .lesson small { font-size: .8125rem; margin-top: 2px; }
 @media (max-width: 374px) {
+  .search-trigger { padding-inline: 12px; gap: 8px; font-size: .9375rem; }
   .agenda { padding-inline: 16px; }
   .lesson { grid-template-columns: 54px minmax(0, 1fr) 50px; }
   .day-heading strong { font-size: 1.1875rem; }
