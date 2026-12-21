@@ -20,7 +20,7 @@ export interface NativeAdapter {
   notificationAccess?(requestPost: boolean): Promise<{ post: Access; exact: Access }>
   reminderStatus?(): Promise<{ nextAt: string | null; reason: 'off' | 'blocked' | 'empty' | 'scheduled' }>
   openSystemSettings?(panel: 'notifications' | 'exact'): Promise<void>
-  onTarget?(handler: (target: LaunchTarget) => void): () => void
+  onTarget?(handler: (target: LaunchTarget) => void, hydrated?: Pick<NativeState, 'profiles' | 'homeKey'>): () => void
   openExternal?(url: string): Promise<void>
   saveCalendar?(ics: string): Promise<void>
 }
@@ -45,12 +45,27 @@ interface CapacitorRuntime {
     bootInfo?(): Promise<BootInfo>
     confirmBoot?(input: { bundleVersion: number }): Promise<void>
     checkOta?(): Promise<{ status: OtaStatus }>
-    readState?(): Promise<{ state: string | null }>
+    takeTarget?(): Promise<{ view?: string }>
+    readState?(): Promise<{ state: string | null; target?: string }>
     commitState?(input: { expectedRevision: number; state: string }): Promise<{ revision: number }>
     readEmbeddedSnapshot(): Promise<Record<keyof Snapshot, string>>
     openExternal?(options: { url: string }): Promise<void>
     saveCalendar?(options: { ics: string }): Promise<void>
   } }
+}
+
+// A pinned home is a normal launch command, not the widget's selection. Only
+// the hydration view suppresses that command. Restore the original pin before
+// interaction, or in the coalesced APK adoption if one was staged at hydration.
+const targetHomes = new WeakMap<NativeState['profiles'], { boot: NativeState; pin: string }>()
+function restoreTargetHome(view: Pick<NativeState, 'profiles' | 'homeKey'>, adopting = false) {
+  const entry = targetHomes.get(view.profiles)
+  // When the APK seed is newer, the rendered preferences are a derived copy.
+  // Leave the source masked until the adoption has computed its selection.
+  if (!entry || (!adopting && entry.boot !== view)) return
+  entry.boot.homeKey = entry.pin
+  view.homeKey = entry.pin
+  targetHomes.delete(view.profiles)
 }
 
 export function nativeAdapter(): NativeAdapter {
@@ -84,20 +99,41 @@ export function nativeAdapter(): NativeAdapter {
       if (!['current', 'staged', 'needs-apk', 'offline', 'error'].includes(status)) throw new Error('Invalid OTA status')
       return status
     } : undefined,
+    onTarget: host === 'android' && typeof bridge.takeTarget === 'function' ? (handler, hydrated) => {
+      if (hydrated) restoreTargetHome(hydrated)
+      let disposed = false
+      // The event only signals availability. Always consume through the native
+      // mailbox, including the first read after hydration, never event.detail.
+      const take = () => {
+        void bridge.takeTarget!().then(target => {
+          if (!disposed && target.view === 'today') handler({ view: 'today' })
+        }).catch(() => { /* A retiring bridge cannot navigate its replacement. */ })
+      }
+      window.addEventListener('fpmi-target', take)
+      take()
+      return () => { disposed = true; window.removeEventListener('fpmi-target', take) }
+    } : undefined,
     // The plugin transports the document as bounded text: JSONObject would
     // otherwise lose duplicate keys before Kotlin could validate them.
     readState: typeof bridge.readState === 'function' ? async () => {
-      const { state } = await bridge.readState!()
+      const { state, target } = await bridge.readState!()
       if (state === null) return null
       if (typeof state !== 'string') throw new Error('Invalid native response')
-      return deserializeNativeState(state, { rebuildSelection: true })
+      const saved = await deserializeNativeState(state, { rebuildSelection: true })
+      if (host !== 'android' || !bridge.takeTarget || target !== 'today' || !saved.homeKey) return saved
+      const boot = { ...saved, homeKey: '' }
+      targetHomes.set(boot.profiles, { boot, pin: saved.homeKey })
+      return boot
     } : undefined,
     commitState: typeof bridge.commitState === 'function' ? async ({ expectedRevision, state }) => {
       if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || state.revision !== expectedRevision + 1) {
         throw new Error('Invalid native revision')
       }
-      const encoded = await serializeNativeState(state)
-      return bridge.commitState!({ expectedRevision, state: encoded })
+      const pin = targetHomes.get(state.profiles)?.pin
+      const encoded = await serializeNativeState(pin ? { ...state, homeKey: pin } : state)
+      const result = await bridge.commitState!({ expectedRevision, state: encoded })
+      if (pin && result.revision === state.revision) restoreTargetHome(state, true)
+      return result
     } : undefined,
     async readEmbeddedSnapshot() {
       const raw = await bridge.readEmbeddedSnapshot()

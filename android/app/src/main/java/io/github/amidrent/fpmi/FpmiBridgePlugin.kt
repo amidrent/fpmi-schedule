@@ -44,6 +44,12 @@ class FpmiBridgePlugin : Plugin() {
     private val boot get() = checkNotNull(owner.session)
 
     @PluginMethod
+    fun takeTarget(call: PluginCall) {
+        if (call.data.length() != 0) return call.reject("Unexpected target arguments")
+        call.resolve(JSObject().apply { if (owner.takeToday()) put("view", "today") })
+    }
+
+    @PluginMethod
     fun bootInfo(call: PluginCall) = stateCall(call) {
         require(call.data.length() == 0)
         val session = boot
@@ -116,7 +122,12 @@ class FpmiBridgePlugin : Plugin() {
         require(call.data.length() == 0)
         val state = store.read()
         if (state != null) boot.snapshotVerified()
-        JSObject().put("state", state?.encode() ?: JSONObject.NULL)
+        JSObject().apply {
+            put("state", state?.encode() ?: JSONObject.NULL)
+            // A non-consuming hint: the widget must not apply a different pinned
+            // profile before the hydrated dashboard can subscribe to onTarget.
+            if (owner.hasToday()) put("target", "today")
+        }
     }
 
     @PluginMethod

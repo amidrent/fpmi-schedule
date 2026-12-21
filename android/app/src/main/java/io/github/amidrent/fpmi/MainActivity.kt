@@ -24,8 +24,10 @@ import io.github.amidrent.fpmi.ota.Endpoints
 import io.github.amidrent.fpmi.ota.SlotStore
 import io.github.amidrent.fpmi.ota.SlotWebView
 import io.github.amidrent.fpmi.ota.syncDirectory
+import io.github.amidrent.fpmi.widget.WidgetUpdates
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import com.getcapacitor.android.R as CapR
 
 // Replace Capacitor's JS-settable asset and file roots, including persistServerBasePath.
@@ -42,6 +44,16 @@ class MainActivity : BridgeActivity() {
         private set
     @Volatile private var foreground = false
     private var rescued = false
+    private val today = AtomicBoolean()
+
+    // The target is the only accepted launcher input. No URLs, extras or
+    // arbitrary preference overrides reach Capacitor, even on a warm launch.
+    private fun targetsToday(source: Intent) = runCatching {
+        source.getStringExtra("fpmi_target") == "today"
+    }.getOrDefault(false)
+
+    internal fun hasToday() = today.get()
+    internal fun takeToday() = today.getAndSet(false)
 
     override fun setContentView(layoutResID: Int) {
         if (layoutResID != CapR.layout.capacitor_bridge_layout_main) return super.setContentView(layoutResID)
@@ -54,7 +66,7 @@ class MainActivity : BridgeActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // No deep links or Cordova preference overrides from launcher extras.
+        today.set(savedInstanceState?.getBoolean("pending-today") ?: targetsToday(intent))
         intent = Intent(this, MainActivity::class.java)
         config = CapConfig.loadDefault(this)
         rescued = savedInstanceState?.getBoolean("ota-rescued") == true
@@ -64,11 +76,17 @@ class MainActivity : BridgeActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("ota-rescued", rescued)
+        outState.putBoolean("pending-today", today.get())
         super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(Intent(this, MainActivity::class.java))
+        if (!targetsToday(intent)) return
+        today.set(true)
+        // Wake an existing listener. If hydration hasn't finished, takeTarget
+        // will still consume the pending target on the first subscription.
+        bridge?.triggerWindowJSEvent("fpmi-target")
     }
 
     private fun diagnostic(message: String = "Не удалось открыть локальное расписание. Переустановите приложение.") {
@@ -145,6 +163,7 @@ class MainActivity : BridgeActivity() {
     override fun onStart() {
         super.onStart()
         foreground = true
+        WidgetUpdates.request(this)
         session?.let { boot -> io.execute {
             if (boot.timeout()) recover(boot)
             else if (boot.canWrite()) checkUpdates(boot, manual = false) {}

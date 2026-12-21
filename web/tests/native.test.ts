@@ -5,13 +5,16 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../src/App'
 import session from '../src/data/session.json'
+import { daySummary, followingLesson, liveMetric, roomLabel } from '../src/lib/agenda'
 import { blank } from '../src/lib/filters'
-import type { Snapshot } from '../src/lib/model'
+import type { Slot, Snapshot, Week } from '../src/lib/model'
+import { addDays, effective, focusDate, knownTime, minskNow, onDay, parity, timeLabel } from '../src/lib/time'
 import { initialNativeState, nextNativeState, type NativeState } from '../src/lib/nativeState'
-import { NativeSession } from '../src/lib/syncStore'
+import { contentHash, NativeSession } from '../src/lib/syncStore'
 import { endpoints } from '../src/lib/endpoints'
 import { approvedLink, backHandler, checkApkUpdate, confirmLocalBoot, haptic, installNativeLinks, nativeAdapter, shareBaseUrl, startTelegram } from '../src/lib/native'
 import fixture from './fixtures/native/snapshot.json'
+import widget from './fixtures/native/widget.json'
 
 const seed = {
   version: JSON.stringify(fixture.version), schedule: JSON.stringify(fixture.schedule), diff: JSON.stringify(fixture.diff),
@@ -23,7 +26,8 @@ const runtime = () => ({
     confirmBoot: vi.fn(async (_input: { bundleVersion: number }) => {}),
     bootInfo: vi.fn(async () => ({ versionName: '0.1.0', versionCode: 1000, bundleVersion: 1000007 })),
     checkOta: vi.fn(async () => ({ status: 'current' })),
-    readState: vi.fn(async (): Promise<{ state: string | null }> => ({ state: null })),
+    takeTarget: vi.fn(async (): Promise<{ view?: string }> => ({})),
+    readState: vi.fn(async (): Promise<{ state: string | null; target?: string }> => ({ state: null })),
     commitState: vi.fn(async ({ expectedRevision }: { expectedRevision: number; state: string }) => ({ revision: expectedRevision + 1 })),
   } },
 })
@@ -42,6 +46,46 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('shared Android widget projection', () => {
+  const term = (fixture as Snapshot).schedule.semesterConfig
+  it.each(widget.cases)('$case', vector => {
+    if (!vector.selected) {
+      expect(vector.label).toBe(vector.kind === 'UNAVAILABLE' ? 'Откройте расписание' : 'Выберите профиль')
+      expect(vector.transition).toBeNull()
+      return
+    }
+    const slots = vector.selected.map(id => ({ ...fixture.schedule.slots[0], ...widget.base,
+      ...widget.lessons[id as keyof typeof widget.lessons], id } as Slot))
+    const now = minskNow(new Date(vector.instant)), week = (vector.week ?? 'all') as Week
+    const today = week === 'all' || parity(now.date, term) === week ? onDay(slots, now.date, term) : []
+    const times = today.map(effective).filter(knownTime)
+    const next = times.flatMap(t => [t.start, t.end]).filter(t => t > now.time).sort()[0]
+    const transition = next ? `${now.date}T${next}` : `${addDays(now.date, 1)}T00:00`
+    expect(minskNow(new Date(vector.transition!))).toMatchObject({ date: transition.slice(0, 10), time: transition.slice(-5) })
+    const untimedOnly = today.length > 0 && !times.length
+    const live = liveMetric(slots, term, now, week)
+    // D5 is a deliberate widget-only override, not a fabricated time for the web metric.
+    const primary = untimedOnly ? undefined : live.slot
+    const preview = !untimedOnly && 'date' in live ? live.date : undefined
+    const day = preview ? onDay(slots, preview, term) : today
+    expect(vector.kind).toBe(untimedOnly ? 'UNTIMED' : live.kind.toUpperCase())
+    expect(vector.label).toBe(untimedOnly ? 'Время уточняется' : live.kind === 'break'
+      ? `Перерыв ${live.value.slice(0, -1)} мин` : live.description)
+    expect(primary?.id).toBe(vector.current)
+    expect(primary && timeLabel(effective(primary))).toBe(vector.range)
+    expect(primary && roomLabel(primary)).toBe(vector.room)
+    expect(primary && followingLesson(primary, day)?.id).toBe(vector.following)
+    expect(preview).toBe(vector.date)
+    expect(preview?.slice(5).split('-').reverse().join('.')).toBe(vector.dateLabel)
+    const summary = daySummary(day)
+    expect(summary.label).toBe(vector.summary)
+    expect(summary.gaps).toEqual(vector.gaps ?? [])
+    expect(live.progress).toBeCloseTo(vector.progress ? vector.progress[0] / vector.progress[1] : 0)
+    if (vector.countdown) expect(minskNow(new Date(vector.countdown)).time).toBe(
+      live.kind === 'live' ? effective(primary!).end : effective(primary!).start)
+  })
+})
+
 describe('Capacitor state bridge', () => {
   const initial = () => initialNativeState(fixture as Snapshot)
   it.each(['', 'tauri', 'telegram', 'pwa'])('never reads or writes native preferences outside Capacitor (%s)', async host => {
@@ -56,6 +100,55 @@ describe('Capacitor state bridge', () => {
     expect(cap.isNativePlatform).not.toHaveBeenCalled()
     expect(cap.Plugins.FpmiBridge.readState).not.toHaveBeenCalled()
     expect(cap.Plugins.FpmiBridge.commitState).not.toHaveBeenCalled()
+  })
+
+  it('consumes cold and warm Today targets once and ignores untrusted event data after cleanup', async () => {
+    vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')
+    const cap = runtime(), bridge = cap.Plugins.FpmiBridge, receive = vi.fn()
+    vi.stubGlobal('Capacitor', cap)
+    bridge.takeTarget.mockResolvedValueOnce({ view: 'today' })
+    const remove = nativeAdapter().onTarget!(receive)
+    await Promise.resolve()
+    expect(receive).toHaveBeenCalledExactlyOnceWith({ view: 'today' })
+    window.dispatchEvent(new CustomEvent('fpmi-target', { detail: { view: 'today' } }))
+    bridge.takeTarget.mockResolvedValueOnce({ view: 'settings' })
+    window.dispatchEvent(new Event('fpmi-target'))
+    await Promise.resolve()
+    expect(receive).toHaveBeenCalledTimes(1)
+    bridge.takeTarget.mockResolvedValueOnce({ view: 'today' })
+    window.dispatchEvent(new Event('fpmi-target'))
+    await Promise.resolve()
+    expect(receive.mock.calls).toEqual([[{ view: 'today' }], [{ view: 'today' }]])
+    remove()
+    window.dispatchEvent(new Event('fpmi-target'))
+    expect(bridge.takeTarget).toHaveBeenCalledTimes(4)
+  })
+
+  it('preserves both the committed selection and pinned home on a widget launch with a newer APK seed', async () => {
+    vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')
+    const cap = runtime(), bridge = cap.Plugins.FpmiBridge
+    vi.stubGlobal('Capacitor', cap)
+    const home = { ...blank(), c: ['2'] }
+    const saved = nextNativeState(initial(), () => ({ active: blank(), homeKey: '?c=2', profiles: [{ name: 'Курс', filters: home }] }))
+    bridge.readState.mockResolvedValueOnce({ state: JSON.stringify(saved), target: 'today' })
+    const next = structuredClone(fixture) as Snapshot
+    next.version.generatedAt = next.schedule.generatedAt = next.diff.generatedAt = '2026-09-02T00:00:00Z'
+    next.schedule.books[0].name = 'Updated'
+    next.version.contentHash = next.schedule.contentHash = next.diff.currentHash = await contentHash(next.schedule)
+    bridge.readEmbeddedSnapshot.mockResolvedValueOnce({
+      version: JSON.stringify(next.version), schedule: JSON.stringify(next.schedule), diff: JSON.stringify(next.diff),
+    })
+    const session = await NativeSession.hydrate()
+    const remove = nativeAdapter().onTarget!(vi.fn(), session.view.preferences)
+    try {
+      expect(session.view.preferences.active).toEqual(saved.active)
+      await session.retry()
+      expect(bridge.commitState).toHaveBeenCalledOnce()
+      expect(JSON.parse(bridge.commitState.mock.calls[0][0].state)).toEqual({ ...saved, snapshot: next, revision: saved.revision + 1 })
+      expect(session.state.homeKey).toBe(saved.homeKey)
+      bridge.readState.mockResolvedValueOnce({ state: JSON.stringify(session.state) })
+      expect((await NativeSession.hydrate()).view.preferences.active).toEqual(home)
+    } finally { remove() }
   })
 
   it('strictly decodes reads and sends only validated UTF-8 JSON text with an exact CAS revision', async () => {
@@ -94,6 +187,7 @@ describe('Capacitor state bridge', () => {
     const get = vi.spyOn(Storage.prototype, 'getItem'), set = vi.spyOn(Storage.prototype, 'setItem')
     const container = document.body.appendChild(document.createElement('div'))
     const root = createRoot(container)
+    bridge.takeTarget.mockResolvedValueOnce({ view: 'today' })
     let pickerAtCommit: string | null | undefined, pickerAtConfirm: string | null | undefined
     let confirm!: () => void
     bridge.confirmBoot.mockImplementationOnce(async () => {
@@ -112,6 +206,7 @@ describe('Capacitor state bridge', () => {
       })
       expect(bridge.confirmBoot).toHaveBeenCalledExactlyOnceWith({ bundleVersion: 1000000 })
       expect(pickerAtConfirm).toBe('Выберите профиль')
+      expect(bridge.takeTarget).toHaveBeenCalledTimes(1)
       expect(bridge.commitState).not.toHaveBeenCalled()
       await act(async () => confirm())
       await waitForWrites(1)
@@ -130,6 +225,51 @@ describe('Capacitor state bridge', () => {
       expect(set).not.toHaveBeenCalled()
       expect(fetch).not.toHaveBeenCalled()
     } finally { act(() => root.unmount()); container.remove() }
+  }, 15000)
+
+  it('returns from nested settings and demo to real Minsk Today without clearing an excluded week', async () => {
+    vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    vi.stubGlobal('scrollTo', vi.fn())
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    HTMLDialogElement.prototype.showModal = function () { this.open = true }
+    HTMLDialogElement.prototype.close = function () { this.open = false }
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-09-06T21:05:00Z'))
+    const cap = runtime(), bridge = cap.Plugins.FpmiBridge
+    vi.stubGlobal('Capacitor', cap)
+    const saved = nextNativeState(initial(), () => ({ active: { ...blank(), p: 'odd' }, tourDone: true,
+      profiles: [{ name: 'Закреплённый', filters: { ...blank(), c: ['2'] } }], homeKey: '?c=2' }))
+    bridge.readState.mockResolvedValueOnce({ state: JSON.stringify(saved), target: 'today' })
+    bridge.takeTarget.mockResolvedValueOnce({ view: 'today' })
+    const container = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(container)
+    const click = (label: string) => act(() => Array.from(container.querySelectorAll('button'))
+      .find(button => button.getAttribute('aria-label') === label || button.textContent?.includes(label))!.click())
+    try {
+      await act(async () => root.render(createElement(App, {})))
+      await act(async () => { await vi.waitFor(() => expect(bridge.readEmbeddedSnapshot).toHaveBeenCalled(), { timeout: 4000 }) })
+      await vi.waitFor(() => expect(bridge.takeTarget).toHaveBeenCalledOnce())
+      expect(bridge.readState).toHaveBeenCalledBefore(bridge.takeTarget)
+      expect(focusDate(minskNow().date, saved.snapshot.schedule.semesterConfig, 'odd')).toBe('2026-09-14')
+      expect(container.querySelector('.day-strip [aria-pressed="true"]')?.getAttribute('aria-label')).toContain('14 сентября')
+      click('Настройки'); click('Режим времени'); click('Демо: выходной'); click('Режим времени')
+      expect(container.querySelectorAll('dialog[open]')).toHaveLength(2)
+      expect(container.querySelector('.day-strip [aria-pressed="true"]')?.getAttribute('aria-label')).not.toContain('14 сентября')
+      bridge.takeTarget.mockResolvedValueOnce({ view: 'today' })
+      await act(async () => { window.dispatchEvent(new Event('fpmi-target')) })
+      expect(container.querySelector('dialog[open]')).toBeNull()
+      expect(container.querySelector('.day-strip [aria-pressed="true"]')?.getAttribute('aria-label')).toContain('14 сентября')
+      click('Настройки')
+      expect(container.querySelector('.settings')?.textContent).toContain('Реальное')
+      expect(bridge.commitState).not.toHaveBeenCalled()
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[aria-label="Плотность"] button:last-child')!.click()
+        await vi.waitFor(() => expect(bridge.commitState).toHaveBeenCalledOnce(), { timeout: 4000 })
+      })
+      expect(JSON.parse(bridge.commitState.mock.calls[0][0].state)).toEqual({ ...saved, revision: saved.revision + 1, density: 'compact' })
+    } finally { act(() => root.unmount()); container.remove(); vi.useRealTimers() }
   }, 15000)
 
   it('mounts only after hydration; ignores query/demo, search, previews and draft filters until a gesture applies settings', async () => {

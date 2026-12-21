@@ -1,0 +1,137 @@
+{
+  "base": {
+    "weekday": 1, "phase": "every", "building": "ГК", "roomNumber": "438", "roomRaw": "438 ГК", "rooms": ["ГК 438"],
+    "explicitDates": ["2026-09-07"], "altTime": null
+  },
+  "lessons": {
+    "analysis": { "discipline": "МА", "start": "08:15", "end": "09:40" },
+    "lab": { "discipline": "Методы вычислений", "start": "09:50", "end": "11:15", "building": "ФМО", "roomNumber": "1008", "rooms": ["ФМО 1008"] },
+    "later": { "discipline": "ОС", "start": "11:35", "end": "12:55" },
+    "long": { "discipline": "Математические методы моделирования процессов и систем обработки информации", "start": "08:15", "end": "11:00", "building": "ФМО", "roomNumber": "1008", "rooms": ["ФМО 1008"] },
+    "inside": { "discipline": "МА", "start": "09:50", "end": "10:05" },
+    "overlap": { "discipline": "ФА", "start": "10:30", "end": "10:55" },
+    "adjacent": { "discipline": "ФА", "start": "11:00", "end": "11:15" },
+    "missing": { "discipline": "Практика", "start": null, "end": null },
+    "partial": { "discipline": "Практика", "start": "14:30", "end": "15:50", "altTime": { "start": "14:50", "end": null } },
+    "alternate": { "discipline": "АГ", "start": "14:30", "end": "15:50", "altTime": { "start": "15:15", "end": "16:00" } },
+    "weekly": { "discipline": "МА", "start": "08:15", "end": "09:40", "explicitDates": [] },
+    "future": { "discipline": "МА", "start": "13:00", "end": "14:10", "explicitDates": ["2026-09-09"] },
+    "pastTerm": { "discipline": "ФА", "start": "13:00", "end": "14:10", "explicitDates": ["2027-01-01"] }
+  },
+  "cases": [
+    {
+      "case": "no committed state", "instant": "2026-09-07T06:00:00Z", "selected": null,
+      "kind": "UNAVAILABLE", "label": "Откройте расписание", "transition": null
+    },
+    {
+      "case": "unconfigured", "instant": "2026-09-07T06:00:00Z", "selected": null,
+      "kind": "UNCONFIGURED", "label": "Выберите профиль", "transition": null
+    },
+    {
+      "case": "first known start", "instant": "2026-09-07T05:14:59Z", "selected": ["lab", "analysis"],
+      "kind": "NEXT", "label": "Следующая пара", "current": "analysis", "following": "lab",
+      "range": "08:15–09:40", "room": "438", "summary": "2 пары, до 11:15", "transition": "2026-09-07T05:15:00Z"
+    },
+    {
+      "case": "exact start", "instant": "2026-09-07T05:15:00Z", "selected": ["analysis"],
+      "kind": "LIVE", "label": "Идёт пара, осталось 85 мин", "current": "analysis", "range": "08:15–09:40", "room": "438",
+      "progress": [0, 85], "countdown": "2026-09-07T06:40:00Z", "summary": "1 пара, до 09:40", "transition": "2026-09-07T06:40:00Z"
+    },
+    {
+      "case": "live with following lesson and real window", "instant": "2026-09-07T05:50:30Z", "selected": ["later", "lab", "analysis"],
+      "kind": "LIVE", "label": "Идёт пара, осталось 50 мин", "current": "analysis", "following": "lab", "range": "08:15–09:40", "room": "438",
+      "progress": [35, 85], "countdown": "2026-09-07T06:40:00Z", "summary": "3 пары, до 12:55",
+      "gaps": [{ "start": "11:15", "minutes": 20, "beforeId": "later" }], "transition": "2026-09-07T06:40:00Z"
+    },
+    {
+      "case": "end is exclusive and ten minute break is not a summary gap", "instant": "2026-09-07T06:40:00Z", "selected": ["analysis", "lab"],
+      "kind": "BREAK", "label": "Перерыв 10 мин", "current": "lab", "range": "09:50–11:15", "room": "1008 ФМО",
+      "progress": [10, 10], "countdown": "2026-09-07T06:50:00Z", "summary": "2 пары, до 11:15", "transition": "2026-09-07T06:50:00Z"
+    },
+    {
+      "case": "short break countdown", "instant": "2026-09-07T06:47:57Z", "selected": ["analysis", "lab"],
+      "kind": "BREAK", "label": "Перерыв 3 мин", "current": "lab", "range": "09:50–11:15", "room": "1008 ФМО",
+      "progress": [3, 10], "countdown": "2026-09-07T06:50:00Z", "summary": "2 пары, до 11:15", "transition": "2026-09-07T06:50:00Z"
+    },
+    {
+      "case": "finished today", "instant": "2026-09-07T08:15:00Z", "selected": ["analysis", "lab"],
+      "kind": "NEXT", "label": "Пары на сегодня закончились", "summary": "2 пары, до 11:15", "transition": "2026-09-07T21:00:00Z"
+    },
+    {
+      "case": "empty Sunday", "instant": "2026-09-06T17:00:00Z", "selected": [],
+      "kind": "NEXT", "label": "Сегодня выходной", "summary": "Нет пар", "transition": "2026-09-06T21:00:00Z"
+    },
+    {
+      "case": "empty weekday cannot search beyond semester end", "instant": "2026-12-31T15:00:00Z", "selected": ["pastTerm"],
+      "kind": "NEXT", "label": "Сегодня без пар", "summary": "Нет пар", "transition": "2026-12-31T21:00:00Z"
+    },
+    {
+      "case": "outside semester", "instant": "2027-01-01T10:00:00Z", "selected": ["weekly"],
+      "kind": "NEXT", "label": "Сегодня вне семестра", "summary": "Нет пар", "transition": "2027-01-01T21:00:00Z"
+    },
+    {
+      "case": "untimed only takes precedence over future preview", "instant": "2026-09-07T06:00:00Z", "selected": ["missing", "future"],
+      "kind": "UNTIMED", "label": "Время уточняется", "summary": "1 пара", "transition": "2026-09-07T21:00:00Z"
+    },
+    {
+      "case": "null alternate end never borrows base end", "instant": "2026-09-07T12:00:00Z", "selected": ["partial"],
+      "kind": "UNTIMED", "label": "Время уточняется", "summary": "1 пара", "transition": "2026-09-07T21:00:00Z"
+    },
+    {
+      "case": "mixed day following skips partial and missing", "instant": "2026-09-07T05:30:00Z", "selected": ["analysis", "partial", "alternate", "missing"],
+      "kind": "LIVE", "label": "Идёт пара, осталось 70 мин", "current": "analysis", "following": "alternate", "range": "08:15–09:40", "room": "438",
+      "progress": [15, 85], "countdown": "2026-09-07T06:40:00Z", "summary": "4 пары, до 16:00",
+      "gaps": [{ "start": "09:40", "minutes": 335, "beforeId": "alternate" }], "transition": "2026-09-07T06:40:00Z"
+    },
+    {
+      "case": "mixed day countdown skips partial", "instant": "2026-09-07T11:45:00Z", "selected": ["partial", "alternate"],
+      "kind": "NEXT", "label": "Следующая пара", "current": "alternate", "range": "15:15–16:00", "room": "438",
+      "summary": "2 пары, до 16:00", "transition": "2026-09-07T12:15:00Z"
+    },
+    {
+      "case": "alternate active", "instant": "2026-09-07T12:50:00Z", "selected": ["alternate"],
+      "kind": "LIVE", "label": "Идёт пара, осталось 10 мин", "current": "alternate", "range": "15:15–16:00", "room": "438",
+      "progress": [35, 45], "countdown": "2026-09-07T13:00:00Z", "summary": "1 пара, до 16:00", "transition": "2026-09-07T13:00:00Z"
+    },
+    {
+      "case": "finished mixed day stays finished", "instant": "2026-09-07T12:30:00Z", "selected": ["analysis", "partial"],
+      "kind": "NEXT", "label": "Пары на сегодня закончились", "summary": "2 пары, до 09:40", "transition": "2026-09-07T21:00:00Z"
+    },
+    {
+      "case": "long title and overlapping classes preserve maximum end", "instant": "2026-09-07T06:55:00Z", "selected": ["overlap", "inside", "later", "long"],
+      "kind": "LIVE", "label": "Идёт пара, осталось 65 мин", "current": "long", "following": "later", "range": "08:15–11:00", "room": "1008 ФМО",
+      "progress": [100, 165], "countdown": "2026-09-07T08:00:00Z", "summary": "4 пары, до 12:55",
+      "gaps": [{ "start": "11:00", "minutes": 35, "beforeId": "later" }], "transition": "2026-09-07T07:05:00Z"
+    },
+    {
+      "case": "adjacent following begins at current end", "instant": "2026-09-07T07:30:00Z", "selected": ["long", "adjacent"],
+      "kind": "LIVE", "label": "Идёт пара, осталось 30 мин", "current": "long", "following": "adjacent", "range": "08:15–11:00", "room": "1008 ФМО",
+      "progress": [135, 165], "countdown": "2026-09-07T08:00:00Z", "summary": "2 пары, до 11:15", "transition": "2026-09-07T08:00:00Z"
+    },
+    {
+      "case": "before term dated preview", "instant": "2026-08-31T09:00:00Z", "selected": ["weekly"],
+      "kind": "NEXT", "label": "Сегодня вне семестра", "current": "weekly", "range": "08:15–09:40", "room": "438",
+      "date": "2026-09-07", "dateLabel": "07.09", "summary": "1 пара, до 09:40", "transition": "2026-08-31T21:00:00Z"
+    },
+    {
+      "case": "future preview skips untimed days", "instant": "2026-09-05T20:00:00Z", "selected": ["partial", "future"],
+      "kind": "NEXT", "label": "Сегодня без пар", "current": "future", "range": "13:00–14:10", "room": "438",
+      "date": "2026-09-09", "dateLabel": "09.09", "summary": "1 пара, до 14:10", "transition": "2026-09-05T21:00:00Z"
+    },
+    {
+      "case": "excluded week", "instant": "2026-09-07T05:20:00Z", "selected": ["weekly"], "week": "odd",
+      "kind": "NEXT", "label": "Сегодня без пар", "current": "weekly", "range": "08:15–09:40", "room": "438",
+      "date": "2026-09-14", "dateLabel": "14.09", "summary": "1 пара, до 09:40", "transition": "2026-09-07T21:00:00Z"
+    },
+    {
+      "case": "before Minsk midnight", "instant": "2026-09-06T20:59:59Z", "selected": ["lab", "analysis"],
+      "kind": "NEXT", "label": "Сегодня выходной", "current": "analysis", "following": "lab", "range": "08:15–09:40", "room": "438",
+      "date": "2026-09-07", "dateLabel": "07.09", "summary": "2 пары, до 11:15", "transition": "2026-09-06T21:00:00Z"
+    },
+    {
+      "case": "at Minsk midnight", "instant": "2026-09-06T21:00:00Z", "selected": ["lab", "analysis"],
+      "kind": "NEXT", "label": "Следующая пара", "current": "analysis", "following": "lab", "range": "08:15–09:40", "room": "438",
+      "summary": "2 пары, до 11:15", "transition": "2026-09-07T05:15:00Z"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Ближайшая пара, время и аудитория для выбранного профиля</string>
+    <string name="widget_open">Откройте расписание</string>
+</resources>

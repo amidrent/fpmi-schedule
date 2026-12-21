@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="250dp" android:height="110dp"
+    android:viewportWidth="250" android:viewportHeight="110">
+    <path android:fillColor="@color/widget_graphite_light_surface"
+        android:pathData="M26,0H224Q250,0 250,26V84Q250,110 224,110H26Q0,110 0,84V26Q0,0 26,0Z" />
+    <path android:fillColor="@color/widget_graphite_light_surface_elevated"
+        android:pathData="M157,17H215A12,12 0,0 1,215 41H157A12,12 0,0 1,157 17Z M20,82H230V86H20Z" />
+    <path android:fillColor="@color/widget_graphite_light_ink_secondary"
+        android:pathData="M20,26H93V32H20Z M20,82H113V86H20Z" />
+    <path android:fillColor="@color/widget_graphite_light_ink_primary"
+        android:pathData="M20,52H188V63H20Z" />
+</vector>

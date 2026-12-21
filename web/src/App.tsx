@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useState } from 'react'
 import { RefreshCw, WifiOff } from 'lucide-react'
 import { AboutSheet, DiffSheet, ExportSheet } from './Extras'
 import { FilterSheet } from './Filters'
@@ -13,7 +13,7 @@ import { clockFor, handoff, timeModes, type TimeMode } from './lib/agenda'
 import { blank, encode, matches, type Filters, type Profile } from './lib/filters'
 import type { Slot, Snapshot } from './lib/model'
 import { cleanName, filterStats, initialFilters, pin, profileKey, profileLabel, subjectsFor, validProfiles, type Density } from './lib/profiles'
-import { backHandler, haptic, isCapacitor, isTauri, shareBaseUrl } from './lib/native'
+import { backHandler, haptic, isCapacitor, isTauri, nativeAdapter, shareBaseUrl } from './lib/native'
 import { bookmarkEdit } from './lib/nativeState'
 import { applyTheme, load, readAppearance, save, type Appearance } from './lib/themes'
 import { focusDate, onDay, parity, validDate } from './lib/time'
@@ -130,6 +130,15 @@ function Timetable({ snapshot, native, stale, updated, appUpdate, onDialogChange
     const next = clockFor(value, data)
     setTime(value); setNow(next); setDate(focusDate(next.date, config, filters.p))
   }
+  const showToday = useEffectEvent(() => {
+    setLayers([]); setParticipants(undefined); setToSave(undefined)
+    setSettings(false); setPanel(active ? undefined : 'profile')
+    changeTime('real') // Recompute Minsk time and focusDate without changing the applied week.
+    window.scrollTo(0, 0)
+  })
+  useLayoutEffect(() => {
+    if (mounted) return nativeAdapter().onTarget?.(({ view }) => { if (view === 'today') showToday() }, native.preferences)
+  }, [mounted])
   function changeAppearance(next: Appearance) {
     if (native) {
       const patch = next.mode !== appearance.mode ? { mode: next.mode } : { palette: next.palette }

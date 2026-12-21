@@ -13,6 +13,7 @@ on:
       - 'scripts/test_check_apk.py'
       - 'scripts/verify_native.sh'
       - 'scripts/ota/**'
+      - 'scripts/widget/**'
       - '.github/workflows/android-apk.yml'
 
 permissions:
@@ -49,6 +50,7 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p 'test_check_apk.py'
           node --test scripts/ota/*.test.mjs
+          node --test scripts/widget/*.test.mjs
       - name: Verify offline assets, run Android tests and lint, build unsigned release
         run: bash scripts/verify_native.sh
       - name: Align and verify the unsigned APK
