@@ -25,8 +25,12 @@ internal class SlotWebView(context: Context) : CapacitorWebView(context, null) {
 }
 
 internal fun syncDirectory(directory: File) {
-    val fd = Os.open(directory.path, OsConstants.O_RDONLY or OsConstants.O_DIRECTORY, 0)
-    try { Os.fsync(fd) } finally { Os.close(fd) }
+    // O_DIRECTORY is hidden in the public Android SDK stubs; verify via fstat after O_NOFOLLOW.
+    val fd = Os.open(directory.path, OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW, 0)
+    try {
+        check(OsConstants.S_ISDIR(Os.fstat(fd).st_mode)) { "Expected directory" }
+        Os.fsync(fd)
+    } finally { Os.close(fd) }
 }
 
 internal class AssetClient(
