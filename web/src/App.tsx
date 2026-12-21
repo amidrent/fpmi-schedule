@@ -219,7 +219,7 @@ function Timetable({ snapshot, native, stale, updated, appUpdate, onDialogChange
     {updated && <button className="notice" onClick={() => open('diff')}>Расписание обновилось. Изменения ({snapshot.version.diffCount})</button>}
     <Today {...agenda} profile={profileLabel(filters)} count={stats.count}
       settings={() => setSettings(true)} open={open} />
-    {settings && <Settings {...{ data, filters, profiles, appearance, density, time, open }} hidden={stats.hidden}
+    {settings && <Settings {...{ data, filters, profiles, appearance, density, time, open, native }} hidden={stats.hidden}
       update={f => update(f, f.sg !== filters.sg ? 'sg' : 'p')}
       setAppearance={changeAppearance} setDensity={changeDensity} close={() => setSettings(false)} />}
     {panel === 'week' && <WeekSheet {...agenda} close={close} />}

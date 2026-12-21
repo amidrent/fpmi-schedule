@@ -5,6 +5,8 @@ import * as telegram from './telegram'
 
 export type Host = 'web' | 'pwa' | 'telegram' | 'android' | 'ios'
 export type Access = 'unsupported' | 'prompt' | 'granted' | 'denied' | 'blocked'
+export type NotificationAccess = { post: Access; exact: Access }
+export type ReminderStatus = { nextAt: string | null; reason: 'off' | 'blocked' | 'empty' | 'scheduled'; approximate?: boolean }
 export type LaunchTarget = { view: 'today' }
 export type BootInfo = { versionName: string; versionCode: number; bundleVersion: number }
 export type OtaStatus = 'current' | 'staged' | 'needs-apk' | 'offline' | 'error'
@@ -17,8 +19,9 @@ export interface NativeAdapter {
   bootInfo?(): Promise<BootInfo>
   confirmBoot?(input: { bundleVersion: number }): Promise<void>
   checkOta?(): Promise<OtaStatus>
-  notificationAccess?(requestPost: boolean): Promise<{ post: Access; exact: Access }>
-  reminderStatus?(): Promise<{ nextAt: string | null; reason: 'off' | 'blocked' | 'empty' | 'scheduled' }>
+  notificationAccess?(requestPost: boolean): Promise<NotificationAccess>
+  reminderStatus?(): Promise<ReminderStatus>
+  cancelReminders?(): Promise<void>
   openSystemSettings?(panel: 'notifications' | 'exact'): Promise<void>
   onTarget?(handler: (target: LaunchTarget) => void, hydrated?: Pick<NativeState, 'profiles' | 'homeKey'>): () => void
   openExternal?(url: string): Promise<void>
@@ -45,6 +48,10 @@ interface CapacitorRuntime {
     bootInfo?(): Promise<BootInfo>
     confirmBoot?(input: { bundleVersion: number }): Promise<void>
     checkOta?(): Promise<{ status: OtaStatus }>
+    notificationAccess?(input: { requestPost: boolean }): Promise<NotificationAccess>
+    reminderStatus?(): Promise<ReminderStatus>
+    cancelReminders?(): Promise<void>
+    openSystemSettings?(input: { panel: 'notifications' | 'exact' }): Promise<void>
     takeTarget?(): Promise<{ view?: string }>
     readState?(): Promise<{ state: string | null; target?: string }>
     commitState?(input: { expectedRevision: number; state: string }): Promise<{ revision: number }>
@@ -98,6 +105,26 @@ export function nativeAdapter(): NativeAdapter {
       const { status } = await bridge.checkOta!()
       if (!['current', 'staged', 'needs-apk', 'offline', 'error'].includes(status)) throw new Error('Invalid OTA status')
       return status
+    } : undefined,
+    notificationAccess: host === 'android' && typeof bridge.notificationAccess === 'function' ? async requestPost => {
+      if (typeof requestPost !== 'boolean') throw new Error('Expected notification gesture')
+      const access = await bridge.notificationAccess!({ requestPost })
+      const known = ['unsupported', 'prompt', 'granted', 'denied', 'blocked']
+      if (!known.includes(access.post) || !known.includes(access.exact)) throw new Error('Invalid notification access')
+      return access
+    } : undefined,
+    reminderStatus: host === 'android' && typeof bridge.reminderStatus === 'function' ? async () => {
+      const status = await bridge.reminderStatus!()
+      if (!['off', 'blocked', 'empty', 'scheduled'].includes(status.reason)
+        || (status.approximate !== undefined && typeof status.approximate !== 'boolean')
+        || (status.reason === 'scheduled' ? typeof status.nextAt !== 'string' || !status.nextAt.endsWith('Z')
+          || !Number.isFinite(Date.parse(status.nextAt)) : status.nextAt !== null)) throw new Error('Invalid reminder status')
+      return status
+    } : undefined,
+    cancelReminders: host === 'android' && typeof bridge.cancelReminders === 'function' ? () => bridge.cancelReminders!() : undefined,
+    openSystemSettings: host === 'android' && typeof bridge.openSystemSettings === 'function' ? async panel => {
+      if (panel !== 'notifications' && panel !== 'exact') throw new Error('Unknown settings panel')
+      await bridge.openSystemSettings!({ panel })
     } : undefined,
     onTarget: host === 'android' && typeof bridge.takeTarget === 'function' ? (handler, hydrated) => {
       if (hydrated) restoreTargetHome(hydrated)

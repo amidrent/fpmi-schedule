@@ -2,7 +2,7 @@
 import * as validators from 'virtual:fpmi-schema'
 import { roomLabel, widgetSubject } from './agenda'
 import { normalizeHttpsUrl } from './endpoints'
-import { matches, type Filters, type Profile } from './filters'
+import { facetKeys, matches, textKey, type Filters, type Profile } from './filters'
 import type { MutableField, Schedule, Slot, Snapshot, Version } from './model'
 import { cleanName, profileKey, validFilters, validProfiles, type Density } from './profiles'
 import type { Appearance } from './themes'
@@ -187,6 +187,10 @@ export function buildSelection(slots: Slot[], active: Filters | null): NativeSta
 export type NativePreferences = Pick<NativeState, 'active' | 'profiles' | 'homeKey' | 'density' | 'tourDone' | 'appearance' | 'notifications'>
 export type NativeEdit = (current: NativePreferences) => Partial<NativePreferences> & { snapshot?: Snapshot }
 
+// A week toggle alone does not narrow the audience. Changing to a faculty-wide
+// home/profile must not silently widen a previously granted reminder selection.
+export const facultyScope = (active: Filters) => !textKey(active.q) && facetKeys.every(key => !active[key].length)
+
 /** Re-run the intent against the latest confirmed record, not a captured copy of it. */
 export function nextNativeState(current: NativeState, edit: NativeEdit): NativeState {
   const { snapshot: publication, ...preferences } = edit(current)
@@ -196,7 +200,9 @@ export function nextNativeState(current: NativeState, edit: NativeEdit): NativeS
     .filter(key => canonical(preferences[key]) !== canonical(current[key]))
   if (!changed.length && snapshot === current.snapshot) return current
   const next = { ...current, ...preferences, snapshot, revision: current.revision + 1 }
-  if (!next.active) next.notifications = { ...next.notifications, enabled: false }
+  if (!next.active || (facultyScope(next.active) && (!current.active || !facultyScope(current.active)))) {
+    next.notifications = { ...next.notifications, enabled: false }
+  }
   if (changed.includes('active') || snapshot !== current.snapshot) next.selection = buildSelection(snapshot.schedule.slots, next.active)
   return next
 }

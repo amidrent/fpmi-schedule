@@ -24,6 +24,7 @@ import io.github.amidrent.fpmi.ota.Endpoints
 import io.github.amidrent.fpmi.ota.SlotStore
 import io.github.amidrent.fpmi.ota.SlotWebView
 import io.github.amidrent.fpmi.ota.syncDirectory
+import io.github.amidrent.fpmi.reminders.ReminderRuntime
 import io.github.amidrent.fpmi.widget.WidgetUpdates
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -66,7 +67,8 @@ class MainActivity : BridgeActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        today.set(savedInstanceState?.getBoolean("pending-today") ?: targetsToday(intent))
+        today.set(targetsToday(intent) || savedInstanceState?.getBoolean("pending-today") == true)
+        ReminderRuntime.observe(applicationContext)
         intent = Intent(this, MainActivity::class.java)
         config = CapConfig.loadDefault(this)
         rescued = savedInstanceState?.getBoolean("ota-rescued") == true
@@ -168,6 +170,12 @@ class MainActivity : BridgeActivity() {
             if (boot.timeout()) recover(boot)
             else if (boot.canWrite()) checkUpdates(boot, manual = false) {}
         } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ReminderRuntime.resume(applicationContext)
+        bridge?.triggerWindowJSEvent("fpmi-resume")
     }
 
     override fun onStop() {

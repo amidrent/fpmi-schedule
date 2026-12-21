@@ -65,6 +65,7 @@ dependencies {
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.activity:activity:$androidxActivityVersion"
     implementation "androidx.webkit:webkit:$androidxWebkitVersion"
+    implementation 'androidx.work:work-runtime:2.10.5' // Google Maven, minSdk 21, minCompileSdk 35
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

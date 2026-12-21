@@ -7,6 +7,7 @@ import { App } from '../src/App'
 import session from '../src/data/session.json'
 import { daySummary, followingLesson, liveMetric, roomLabel } from '../src/lib/agenda'
 import { blank } from '../src/lib/filters'
+import { calendar } from '../src/lib/ics'
 import type { Slot, Snapshot, Week } from '../src/lib/model'
 import { addDays, effective, focusDate, knownTime, minskNow, onDay, parity, timeLabel } from '../src/lib/time'
 import { initialNativeState, nextNativeState, type NativeState } from '../src/lib/nativeState'
@@ -15,6 +16,7 @@ import { endpoints } from '../src/lib/endpoints'
 import { approvedLink, backHandler, checkApkUpdate, confirmLocalBoot, haptic, installNativeLinks, nativeAdapter, shareBaseUrl, startTelegram } from '../src/lib/native'
 import fixture from './fixtures/native/snapshot.json'
 import widget from './fixtures/native/widget.json'
+import reminders from './fixtures/native/reminders.json'
 
 const seed = {
   version: JSON.stringify(fixture.version), schedule: JSON.stringify(fixture.schedule), diff: JSON.stringify(fixture.diff),
@@ -26,6 +28,10 @@ const runtime = () => ({
     confirmBoot: vi.fn(async (_input: { bundleVersion: number }) => {}),
     bootInfo: vi.fn(async () => ({ versionName: '0.1.0', versionCode: 1000, bundleVersion: 1000007 })),
     checkOta: vi.fn(async () => ({ status: 'current' })),
+    notificationAccess: vi.fn(async () => ({ post: 'prompt', exact: 'denied' })),
+    reminderStatus: vi.fn(async (): Promise<{ nextAt: string | null; reason: string; approximate?: boolean }> =>
+      ({ nextAt: reminders.offsets[0].at, reason: 'scheduled', approximate: true })),
+    openSystemSettings: vi.fn(async () => {}), cancelReminders: vi.fn(async () => {}),
     takeTarget: vi.fn(async (): Promise<{ view?: string }> => ({})),
     readState: vi.fn(async (): Promise<{ state: string | null; target?: string }> => ({ state: null })),
     commitState: vi.fn(async ({ expectedRevision }: { expectedRevision: number; state: string }) => ({ revision: expectedRevision + 1 })),
@@ -86,6 +92,58 @@ describe('shared Android widget projection', () => {
   })
 })
 
+describe('shared Android reminder contract', () => {
+  const data = (fixture as Snapshot).schedule
+  it.each(reminders.cases)('$case', vector => {
+    const slots = [...new Set(vector.selected)].map(id => ({ ...data.slots[0], ...reminders.base,
+      ...reminders.lessons[id as keyof typeof reminders.lessons], id } as Slot))
+    const eligible = slots.filter(s => calendar(data, [s]).events > 0)
+    const expected = vector.groups.flatMap(({ at, keys }) => keys.map(key => {
+      const [date, id] = key.split('/')
+      const start = minskNow(new Date(Date.parse(at) + reminders.defaults.leadMinutes * 60_000))
+      expect(start.date).toBe(date)
+      expect(start.time).toBe(effective(slots.find(s => s.id === id)!).start)
+      return key
+    }))
+    const today = minskNow(new Date(vector.now)).date
+    const actual = Array.from({ length: 14 }, (_, i) => addDays(today, i)).flatMap(date =>
+      onDay(eligible, date, data.semesterConfig).filter(s => {
+        const cutoff = minskNow(new Date(Date.parse(vector.now) + reminders.defaults.leadMinutes * 60_000))
+        return date > cutoff.date || (date === cutoff.date && effective(s).start! > cutoff.time)
+      }).map(s => `${date}/${s.id}`))
+    expect(actual.sort()).toEqual(expected.sort())
+  })
+
+  it('does not silently widen opt-in when a profile or pinned home changes to the faculty', () => {
+    const saved = nextNativeState(initialNativeState(fixture as Snapshot), () => ({ active: { ...blank(), g: ['2'] },
+      notifications: { enabled: true, leadMinutes: 10 } }))
+    expect(saved.notifications.enabled).toBe(true)
+    const changed = nextNativeState(saved, () => ({ active: blank() }))
+    expect(changed.notifications).toEqual({ enabled: false, leadMinutes: 10 })
+  })
+
+  it('checks Android capability responses and passes only typed arguments, never arbitrary intents', async () => {
+    vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')
+    const cap = runtime(), plugin = cap.Plugins.FpmiBridge
+    vi.stubGlobal('Capacitor', cap)
+    const adapter = nativeAdapter()
+    expect(await adapter.notificationAccess!(false)).toEqual({ post: 'prompt', exact: 'denied' })
+    expect(plugin.notificationAccess).toHaveBeenCalledExactlyOnceWith({ requestPost: false })
+    expect(await adapter.reminderStatus!()).toEqual({ nextAt: reminders.offsets[0].at, reason: 'scheduled', approximate: true })
+    await adapter.openSystemSettings!('notifications')
+    expect(plugin.openSystemSettings).toHaveBeenCalledExactlyOnceWith({ panel: 'notifications' })
+    await expect(adapter.openSystemSettings!('custom' as 'exact')).rejects.toThrow()
+    expect(plugin.openSystemSettings).toHaveBeenCalledOnce()
+    plugin.notificationAccess.mockResolvedValueOnce({ post: 'yes', exact: 'granted' })
+    await expect(adapter.notificationAccess!(false)).rejects.toThrow()
+    for (const response of [{ nextAt: null, reason: 'scheduled' }, { nextAt: '14:25', reason: 'scheduled' },
+      { nextAt: null, reason: 'unknown' }, { nextAt: reminders.offsets[0].at, reason: 'off' }]) {
+      plugin.reminderStatus.mockResolvedValueOnce(response)
+      await expect(adapter.reminderStatus!()).rejects.toThrow()
+    }
+  })
+})
+
 describe('Capacitor state bridge', () => {
   const initial = () => initialNativeState(fixture as Snapshot)
   it.each(['', 'tauri', 'telegram', 'pwa'])('never reads or writes native preferences outside Capacitor (%s)', async host => {
@@ -97,6 +155,10 @@ describe('Capacitor state bridge', () => {
     await expect(NativeSession.hydrate()).rejects.toThrow()
     expect(nativeAdapter().commitState).toBeUndefined()
     expect(nativeAdapter().checkOta).toBeUndefined()
+    expect(nativeAdapter().notificationAccess).toBeUndefined()
+    expect(nativeAdapter().reminderStatus).toBeUndefined()
+    expect(nativeAdapter().cancelReminders).toBeUndefined()
+    expect(nativeAdapter().openSystemSettings).toBeUndefined()
     expect(cap.isNativePlatform).not.toHaveBeenCalled()
     expect(cap.Plugins.FpmiBridge.readState).not.toHaveBeenCalled()
     expect(cap.Plugins.FpmiBridge.commitState).not.toHaveBeenCalled()
@@ -404,6 +466,8 @@ describe('platform boundary', () => {
     expect(cap.isPluginAvailable).toHaveBeenCalledWith('FpmiBridge')
     expect(cap.Plugins.FpmiBridge.readEmbeddedSnapshot).not.toHaveBeenCalled()
     expect(typeof adapter.checkOta).toBe(host === 'android' ? 'function' : 'undefined')
+    expect(typeof adapter.notificationAccess).toBe(host === 'android' ? 'function' : 'undefined')
+    expect(typeof adapter.reminderStatus).toBe(host === 'android' ? 'function' : 'undefined')
     expect(fetch).not.toHaveBeenCalled()
     return expect(adapter.readEmbeddedSnapshot!()).resolves.toEqual(fixture)
   })

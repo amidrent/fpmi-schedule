@@ -56,6 +56,12 @@
 .swatch-onyx { background: var(--swatch-onyx); }
 .swatch-stone { background: var(--swatch-stone); }
 .swatch-twilight { background: var(--swatch-twilight); }
+.reminders, .reminder-warning { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.reminders p { text-wrap: pretty; }
+.reminder-toggle { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 44px; text-wrap: balance; }
+.reminder-toggle .pill { flex: none; }
+.reminders fieldset { min-width: 0; margin-top: 6px; }
+.reminder-warning { border-top: 1px solid var(--hairline); padding-top: 16px; }
 @media (max-width: 374px) {
   .identity { gap: 9px; }
   .identity .pill { padding-inline: 11px; font-size: .875rem; }

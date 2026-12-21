@@ -1,0 +1,74 @@
+{
+  "defaults": { "enabled": false, "leadMinutes": 5 },
+  "now": "2026-09-01T05:00:00Z",
+  "offsets": [
+    { "minutes": 5, "at": "2026-09-01T11:25:00Z", "minsk": "14:25" },
+    { "minutes": 10, "at": "2026-09-01T11:20:00Z", "minsk": "14:20" },
+    { "minutes": 15, "at": "2026-09-01T11:15:00Z", "minsk": "14:15" }
+  ],
+  "base": {
+    "weekday": 2, "phase": "every", "phaseInferred": false, "ambiguities": [],
+    "start": "14:30", "end": "15:50", "altTime": null,
+    "discipline": "МА", "building": "ГК", "roomNumber": "438", "rooms": ["ГК 438"]
+  },
+  "lessons": {
+    "000000000001": { "phaseInferred": true, "ambiguities": ["phase-unknown"] },
+    "000000000001#2": { "start": "12:00", "end": "13:00", "altTime": { "start": "14:30", "end": "15:50" }, "explicitDates": ["2026-09-01"] },
+    "000000000002": { "phase": "conflict" },
+    "000000000003": { "ambiguities": ["dates-ambiguous"] },
+    "000000000004": { "ambiguities": ["bounds-ambiguous"] },
+    "000000000005": { "altTime": { "start": "14:50", "end": null } },
+    "000000000006": { "start": null },
+    "000000000007": { "end": "14:29" },
+    "000000000008": { "explicitDates": ["2026-08-31", "2026-09-01", "2026-09-13", "2026-09-14", "2026-09-15", "2026-12-31", "2027-01-01"] },
+    "000000000009": { "start": "00:03", "end": "01:30", "explicitDates": ["2026-09-02"] },
+    "00000000000a": { "bounds": { "from": "2026-09-08", "to": "2026-09-08" } }
+  },
+  "cases": [
+    {
+      "case": "inferred weekly, alternate, collision suffix and duplicate",
+      "now": "2026-09-01T05:00:00Z", "selected": ["000000000001#2", "000000000001", "000000000001"],
+      "groups": [
+        { "at": "2026-09-01T11:25:00Z", "keys": ["2026-09-01/000000000001", "2026-09-01/000000000001#2"] },
+        { "at": "2026-09-08T11:25:00Z", "keys": ["2026-09-08/000000000001"] }
+      ]
+    },
+    {
+      "case": "uncertainty and missing or reversed intervals",
+      "now": "2026-09-01T05:00:00Z", "selected": ["000000000002", "000000000003", "000000000004", "000000000005", "000000000006", "000000000007"], "groups": []
+    },
+    {
+      "case": "pre-semester window ends on today plus 13, not semester start plus 13",
+      "now": "2026-08-31T05:00:00Z", "selected": ["000000000008"],
+      "groups": [
+        { "at": "2026-09-01T11:25:00Z", "keys": ["2026-09-01/000000000008"] },
+        { "at": "2026-09-13T11:25:00Z", "keys": ["2026-09-13/000000000008"] }
+      ]
+    },
+    {
+      "case": "inclusive semester end",
+      "now": "2026-12-30T21:01:00Z", "selected": ["000000000008"],
+      "groups": [{ "at": "2026-12-31T11:25:00Z", "keys": ["2026-12-31/000000000008"] }]
+    },
+    {
+      "case": "effective start and trigger straddle Minsk midnight",
+      "now": "2026-09-01T20:55:00Z", "selected": ["000000000009"],
+      "groups": [{ "at": "2026-09-01T20:58:00Z", "keys": ["2026-09-02/000000000009"] }]
+    },
+    {
+      "case": "past and equal triggers excluded; inclusive lesson bounds",
+      "now": "2026-09-01T11:25:00Z", "selected": ["000000000001", "00000000000a"],
+      "groups": [{ "at": "2026-09-08T11:25:00Z", "keys": ["2026-09-08/000000000001", "2026-09-08/00000000000a"] }]
+    }
+  ],
+  "budget": { "groups": 60, "reminders": 49, "widget": 1, "total": 50 },
+  "delivery": [
+    { "case": "early", "now": "2026-09-01T11:24:59Z", "posts": 0 },
+    { "case": "on time", "now": "2026-09-01T11:25:00Z", "posts": 2 },
+    { "case": "late before start", "now": "2026-09-01T11:29:59Z", "posts": 2 },
+    { "case": "already started", "now": "2026-09-01T11:30:00Z", "posts": 0 },
+    { "case": "no backlog", "now": "2026-09-02T11:30:00Z", "posts": 0 }
+  ],
+  "reboot": { "clockRollback": "2026-09-01T11:00:00Z", "replays": 0 },
+  "optOut": { "pending": 0, "refill": false, "displayed": 0 }
+}

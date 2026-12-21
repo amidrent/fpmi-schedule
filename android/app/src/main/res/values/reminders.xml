@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reminder_channel">Напоминания о парах</string>
+    <string name="reminder_lesson">Пара</string>
+    <string name="reminder_details">Начало в %1$s, %2$s</string>
+</resources>
