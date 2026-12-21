@@ -1,10 +1,12 @@
 import { matchesGlob } from 'node:path'
 import * as endpoints from '../src/lib/endpoints'
 import type { Snapshot } from '../src/lib/model'
-import { byteLimits } from '../src/lib/nativeState'
+import { blank } from '../src/lib/filters'
+import type { NativeAdapter } from '../src/lib/native'
+import { byteLimits, initialNativeState, nextNativeState, validateNativeState, type NativeState } from '../src/lib/nativeState'
 import { dataCache, runtimeKey, shellManifest } from '../src/lib/offline'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { checkUpdate, contentHash, verifySnapshot } from '../src/lib/syncStore'
+import { checkUpdate, contentHash, NativeSession, readSnapshot, verifySnapshot } from '../src/lib/syncStore'
 import { checkApkUpdate } from '../src/useSchedule'
 import { live as data, snapshot } from './data'
 import malformed from './fixtures/native/malformed.json'
@@ -94,6 +96,176 @@ async function nextPublication() {
   next.version.contentHash = next.schedule.contentHash = next.diff.currentHash = digest
   return next
 }
+
+describe('authoritative Android session', () => {
+  const initial = () => initialNativeState(small)
+  function adapter(saved: NativeState | null, seed = small) {
+    return {
+      host: 'android', readState: vi.fn(async () => saved), readEmbeddedSnapshot: vi.fn(async () => seed),
+      commitState: vi.fn<NonNullable<NativeAdapter['commitState']>>(async ({ state }) => {
+        await validateNativeState(state)
+        return { revision: state.revision }
+      }),
+    } satisfies NativeAdapter
+  }
+  beforeEach(() => vi.stubEnv('VITE_BUILD_TARGET', 'capacitor'))
+
+  it('creates only revision one with no implicit choice, never opens IndexedDB, and skips identical writes', async () => {
+    const open = vi.fn()
+    vi.stubGlobal('indexedDB', { open })
+    const api = adapter(null)
+    const session = await NativeSession.hydrate(api)
+    expect(api.readState).toHaveBeenCalledBefore(api.readEmbeddedSnapshot)
+    expect(api.commitState).not.toHaveBeenCalled()
+    await session.retry()
+    expect(api.readEmbeddedSnapshot).toHaveBeenCalledBefore(api.commitState)
+    expect(api.commitState).toHaveBeenCalledWith({ expectedRevision: 0, state: initial() })
+    await session.change(() => ({ density: 'standard' }))
+    expect(api.commitState).toHaveBeenCalledOnce()
+    expect(await readSnapshot()).toBeUndefined()
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it('adopts a newer APK and applies the pinned home in one transaction, retaining all other settings', async () => {
+    const newer = await nextPublication()
+    const home = { ...blank(), c: ['2'] }
+    const saved = nextNativeState(initial(), () => ({ active: blank(), profiles: [{ name: 'Курс', filters: home }],
+      homeKey: '?c=2', notifications: { enabled: true, leadMinutes: 10 }, density: 'compact', tourDone: true }))
+    const api = adapter(saved, newer)
+    const session = await NativeSession.hydrate(api)
+    expect(session.view.preferences.active).toEqual(home)
+    expect(api.commitState).not.toHaveBeenCalled()
+    await session.retry()
+    expect(api.commitState).toHaveBeenCalledOnce()
+    expect(session.state).toMatchObject({ ...saved, revision: 3, active: home, snapshot: newer,
+      selection: [{ id: '9c38e377fb3e' }] })
+    const oldApk = adapter(session.state)
+    const later = await NativeSession.hydrate(oldApk)
+    await later.retry()
+    expect(later.state).toBe(session.state)
+    oldApk.readEmbeddedSnapshot.mockRejectedValueOnce(new Error('Damaged APK'))
+    const withoutSeed = await NativeSession.hydrate(oldApk)
+    await withoutSeed.retry()
+    expect(withoutSeed.state).toBe(session.state)
+    expect(oldApk.commitState).not.toHaveBeenCalled()
+  })
+
+  it('serializes overlapping saves and a refresh without publishing data before acknowledgement', async () => {
+    const api = adapter(initial()), next = await nextPublication()
+    const session = await NativeSession.hydrate(api)
+    let finish!: (value: { revision: number }) => void
+    api.commitState.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const refresh = session.install(next)
+    const choice = session.change(() => ({ active: { ...blank(), c: ['2'] } }))
+    const tour = session.change(() => ({ tourDone: true }))
+    await Promise.resolve()
+    expect(api.commitState).toHaveBeenCalledOnce()
+    expect(session.state.snapshot).toBe(small)
+    expect(session.view.preferences.tourDone).toBe(true)
+    finish({ revision: 2 })
+    await Promise.all([choice, refresh, tour])
+    expect(api.commitState.mock.calls.map(([v]) => v.expectedRevision)).toEqual([1, 2, 3])
+    expect(session.state).toMatchObject({ revision: 4, snapshot: next, tourDone: true, selection: [{ id: '9c38e377fb3e' }] })
+    expect(session.view.problem).toBeUndefined()
+  })
+
+  it('re-reads and rebases just the intent once on conflict, preserving a concurrent publication and consent', async () => {
+    const api = adapter(initial()), newer = await nextPublication()
+    const session = await NativeSession.hydrate(api)
+    const other = nextNativeState(initial(), () => ({ snapshot: newer, active: blank(), density: 'compact',
+      notifications: { enabled: true, leadMinutes: 15 }, appearance: { mode: 'light', palette: 'onyx' } }))
+    api.commitState.mockRejectedValueOnce({ code: 'CONFLICT' })
+    api.readState.mockResolvedValueOnce(other)
+    await session.change(current => ({ appearance: { ...current.appearance, mode: 'dark' } }))
+    expect(api.readState).toHaveBeenCalledTimes(2)
+    expect(api.commitState.mock.calls.map(([v]) => v.expectedRevision)).toEqual([1, 2])
+    expect(session.state).toEqual({ ...other, revision: 3, appearance: { mode: 'dark', palette: 'onyx' } })
+  })
+
+  it('does not install a late refresh after a competing commit wins with fresher data', async () => {
+    const api = adapter(initial()), next = await nextPublication()
+    const session = await NativeSession.hydrate(api)
+    const latest = structuredClone(next)
+    latest.schedule.books[0].name = 'Newest'
+    latest.schedule.generatedAt = latest.diff.generatedAt = latest.version.generatedAt = '2026-09-03T00:00:00Z'
+    latest.version.contentHash = latest.schedule.contentHash = latest.diff.currentHash = await contentHash(latest.schedule)
+    const other = nextNativeState(initial(), () => ({ snapshot: latest, density: 'compact' }))
+    api.commitState.mockRejectedValueOnce({ code: 'CONFLICT' })
+    api.readState.mockResolvedValueOnce(other)
+    await session.install(next)
+    expect(session.state).toBe(other)
+    expect(api.commitState).toHaveBeenCalledOnce()
+  })
+
+  it('rejects an equal-time split on conflict without blocking a queued preference save', async () => {
+    const api = adapter(initial()), next = await nextPublication()
+    const session = await NativeSession.hydrate(api)
+    const rival = structuredClone(next)
+    rival.schedule.books[0].name = 'Rival'
+    rival.version.contentHash = rival.schedule.contentHash = rival.diff.currentHash = await contentHash(rival.schedule)
+    api.commitState.mockRejectedValueOnce({ code: 'CONFLICT' })
+    api.readState.mockResolvedValueOnce(nextNativeState(initial(), () => ({ snapshot: rival })))
+    const refresh = session.install(next)
+    const edit = session.change(() => ({ density: 'compact' }))
+    await expect(refresh).rejects.toThrow('not saved')
+    await edit
+    expect(session.state).toMatchObject({ revision: 3, snapshot: rival, density: 'compact' })
+    expect(session.view.problem).toBeUndefined()
+  })
+
+  it('stops on the second conflict and keeps unsaved intent for explicit retry', async () => {
+    const api = adapter(initial())
+    const session = await NativeSession.hydrate(api)
+    api.commitState.mockRejectedValueOnce({ code: 'CONFLICT' }).mockRejectedValueOnce({ code: 'CONFLICT' })
+    api.readState.mockResolvedValueOnce({ ...initial(), revision: 2, tourDone: true })
+    await session.change(() => ({ density: 'compact' }))
+    expect(session.view.problem).toBe('unsaved')
+    expect(session.state.density).toBe('standard')
+    expect(api.commitState).toHaveBeenCalledTimes(2)
+    expect(api.readState).toHaveBeenCalledTimes(2)
+    await session.retry()
+    expect(session.state).toMatchObject({ revision: 3, tourDone: true, density: 'compact' })
+    expect(session.view.problem).toBeUndefined()
+  })
+
+  it('keeps a verified seed usable on disk failure and retries creation before user changes', async () => {
+    const api = adapter(null)
+    api.commitState.mockRejectedValueOnce({ code: 'IO_ERROR' })
+    const session = await NativeSession.hydrate(api)
+    await session.retry()
+    expect(session.state).toEqual(initial())
+    expect(session.view.problem).toBe('unsaved')
+    await session.change(() => ({ active: blank() }))
+    expect(session.view.preferences.active).toEqual(blank())
+    expect(api.commitState).toHaveBeenCalledOnce()
+    await session.retry()
+    expect(api.commitState.mock.calls.map(([v]) => v.expectedRevision)).toEqual([0, 0, 1])
+    expect(session.state.active).toEqual(blank())
+    expect(session.view.problem).toBeUndefined()
+  })
+
+  it('never treats a failed read as an empty store or overwrites unreadable saved choices', async () => {
+    const api = adapter(initial())
+    api.readState.mockRejectedValueOnce({ code: 'IO_ERROR' })
+    const session = await NativeSession.hydrate(api)
+    expect(session.state.snapshot).toBe(small)
+    expect(session.view.problem).toBe('unreadable')
+    await session.change(() => ({ density: 'compact' }))
+    await session.retry()
+    expect(api.commitState).not.toHaveBeenCalled()
+  })
+
+  it('uses read-only local recovery for a future schema without overwriting it', async () => {
+    const api = adapter(null)
+    api.readState.mockRejectedValueOnce({ code: 'READ_ONLY' })
+    const session = await NativeSession.hydrate(api)
+    expect(session.view.problem).toBe('read-only')
+    await session.change(() => ({ active: blank() }))
+    await session.retry()
+    expect(session.state.notifications.enabled).toBe(false)
+    expect(api.commitState).not.toHaveBeenCalled()
+  })
+})
 
 describe('ordered complete-root attempts', () => {
   beforeEach(() => {

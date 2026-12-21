@@ -9,7 +9,13 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import io.github.amidrent.fpmi.state.NewerSchema
+import io.github.amidrent.fpmi.state.RevisionConflict
+import io.github.amidrent.fpmi.state.SnapshotVerifier
+import io.github.amidrent.fpmi.state.StateStore
+import io.github.amidrent.fpmi.state.StrictJson
 import org.json.JSONArray
+import org.json.JSONObject
 
 @CapacitorPlugin(name = "FpmiBridge")
 class FpmiBridgePlugin : Plugin() {
@@ -22,23 +28,68 @@ class FpmiBridgePlugin : Plugin() {
     private var pendingExport: PluginCall? = null
 
     private fun asset(path: String, limit: Int): String = context.assets.open("public/$path").use {
-        require(it.available() <= limit)
-        it.readBytes().decodeToString(throwOnInvalidSequence = true)
+        StrictJson.read(it, limit)
     }
+
+    private val seed by lazy {
+        mapOf(
+            "version" to asset("data/version.json", StrictJson.VERSION),
+            "schedule" to asset("data/schedule.json", StrictJson.SCHEDULE),
+            "diff" to asset("data/diff.json", StrictJson.DIFF),
+        )
+    }
+    private fun embedded() = seed.mapValues { StrictJson.parse(it.value) }
+    private val store by lazy { StateStore(context.filesDir, ::embedded) }
 
     @PluginMethod
     fun readEmbeddedSnapshot(call: PluginCall) {
-        // Capacitor calls plugins on its worker thread. Pass the original JSON
-        // text to the strict decoder so duplicate keys cannot be silently lost.
-        try {
-            call.resolve(JSObject().apply {
-                put("version", asset("data/version.json", 16 * 1024))
-                put("schedule", asset("data/schedule.json", 2 * 1024 * 1024))
-                put("diff", asset("data/diff.json", 4 * 1024 * 1024))
-            })
-        } catch (_: Exception) {
-            call.reject("Embedded timetable unavailable")
+        StateStore.io.execute {
+            try {
+                require(call.data.length() == 0)
+                SnapshotVerifier.verify(embedded())
+                // Keep the original spellings for the independent JS decoder.
+                call.resolve(JSObject().apply { seed.forEach { (name, text) -> put(name, text) } })
+            } catch (_: Exception) {
+                call.reject("Embedded timetable unavailable")
+            }
         }
+    }
+
+    private fun stateCall(call: PluginCall, action: () -> JSObject) {
+        StateStore.io.execute {
+            try {
+                call.resolve(action())
+            } catch (_: RevisionConflict) {
+                call.reject("State revision changed", "CONFLICT")
+            } catch (_: NewerSchema) {
+                call.reject("State requires a newer app", "READ_ONLY")
+            } catch (_: IllegalArgumentException) {
+                call.reject("Invalid state", "INVALID_STATE")
+            } catch (_: Exception) {
+                call.reject("State storage unavailable", "IO_ERROR")
+            }
+        }
+    }
+
+    @PluginMethod
+    fun readState(call: PluginCall) = stateCall(call) {
+        require(call.data.length() == 0)
+        JSObject().put("state", store.read()?.encode() ?: JSONObject.NULL)
+    }
+
+    @PluginMethod
+    fun commitState(call: PluginCall) = stateCall(call) {
+        // JSONObject uses Integer for small numbers, Long for larger revisions.
+        // State itself is transported as text so JSONObject cannot discard duplicate keys.
+        require(call.data.length() == 2)
+        val expected = when (val number = call.data.opt("expectedRevision")) {
+            is Int -> number.toLong()
+            is Long -> number
+            else -> throw IllegalArgumentException("Invalid revision")
+        }
+        val state = requireNotNull(call.getString("state"))
+        require(state.length <= StrictJson.STATE)
+        JSObject().put("revision", store.commit(expected, state))
     }
 
     @PluginMethod

@@ -3,7 +3,7 @@ import { roomLabel } from '../src/lib/agenda'
 import { blank, type Filters } from '../src/lib/filters'
 import type { Snapshot } from '../src/lib/model'
 import {
-  buildSelection, byteLimits, contentHash, deserializeNativeState, freshness, initialNativeState,
+  bookmarkEdit, buildSelection, byteLimits, contentHash, deserializeNativeState, freshness, initialNativeState, nextNativeState,
   parseStrictJson, serializeNativeState, validateNativeState, verifySnapshot, verifyVersion,
 } from '../src/lib/nativeState'
 import { effective, knownTime, minskNow, minutes, onDay, parity } from '../src/lib/time'
@@ -112,10 +112,50 @@ describe('native state v1', () => {
       await expect(serializeNativeState(state)).rejects.toThrow('selection')
     }
   })
+  it('can rederive a stale index on hydration, never on commit or over an invalid publication', async () => {
+    const state = faculty()
+    state.selection[0].title = 'wrong'
+    const encoded = JSON.stringify(state)
+    await expect(deserializeNativeState(encoded)).rejects.toThrow('selection')
+    await expect(deserializeNativeState(encoded, { rebuildSelection: true })).resolves.toEqual(faculty())
+    const corrupt = structuredClone(state)
+    corrupt.snapshot.schedule.slots[0].roomRaw = 'wrong'
+    await expect(deserializeNativeState(JSON.stringify(corrupt), { rebuildSelection: true })).rejects.toThrow('Inconsistent')
+  })
   it('rejects wrong order, incomplete lists, and entries outside the active filters', async () => {
     await expect(validateNativeState({ ...faculty(), selection: [...projection].reverse() })).rejects.toThrow('selection')
     await expect(validateNativeState({ ...faculty(), selection: projection.slice(1) })).rejects.toThrow('selection')
     await expect(validateNativeState({ ...faculty(), active: { ...blank(), c: ['2'] } })).rejects.toThrow('selection')
+  })
+  it('reprojects only changes to applied filters or the complete publication, and never infers consent', async () => {
+    const state = faculty()
+    expect(nextNativeState(state, () => ({ active: blank(), density: 'standard' }))).toBe(state)
+    const compact = nextNativeState(state, () => ({ density: 'compact' }))
+    expect(compact.selection).toBe(state.selection)
+    const group = nextNativeState(compact, () => ({ active: { ...blank(), g: ['2'], sg: ['А'] } }))
+    expect(group.revision).toBe(3)
+    expect(group.selection.map(item => item.id)).toEqual(['7fde56031ce1', 'b7555d271557'])
+    expect(group.notifications).toEqual({ enabled: false, leadMinutes: 5 })
+    const enabled = nextNativeState(group, () => ({ notifications: { enabled: true, leadMinutes: 15 } }))
+    const cleared = nextNativeState(enabled, () => ({ active: null }))
+    expect(cleared.selection).toEqual([])
+    expect(cleared.notifications).toEqual({ enabled: false, leadMinutes: 15 })
+    await expect(validateNativeState(cleared)).resolves.toBe(cleared)
+  })
+  it('replays just the intended bookmark and home delta over competing pins', async () => {
+    const all = { name: 'Все', filters: blank() }
+    const group = { name: 'Группа', filters: { ...blank(), g: ['2'] } }
+    const other = { name: 'Курс', filters: { ...blank(), c: ['2'] } }
+    const edit = bookmarkEdit([all], [group, all], '', '')
+    const concurrent = { ...faculty(), profiles: [other, all], homeKey: '?c=2' }
+    const merged = nextNativeState(concurrent, edit)
+    expect(merged.profiles).toEqual([group, other, all])
+    expect(merged.homeKey).toBe('?c=2')
+    const unpinned = nextNativeState(merged, bookmarkEdit([other, all], [all], '?c=2', ''))
+    expect(unpinned.homeKey).toBe('')
+    expect(unpinned.profiles).toEqual([group, all])
+    expect(unpinned.active).toEqual(blank())
+    await expect(validateNativeState(unpinned)).resolves.toBe(unpinned)
   })
   it('bounds serialized UTF-8, not just the number of JS characters', async () => {
     const state = { ...initialNativeState(snapshot), active: { ...blank(), q: 'Я'.repeat(byteLimits.state / 2) } }

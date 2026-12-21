@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { App } from '../src/App'
 import session from '../src/data/session.json'
+import { blank } from '../src/lib/filters'
+import type { Snapshot } from '../src/lib/model'
+import { initialNativeState, nextNativeState, type NativeState } from '../src/lib/nativeState'
+import { NativeSession } from '../src/lib/syncStore'
 import { endpoints } from '../src/lib/endpoints'
 import { approvedLink, backHandler, checkApkUpdate, haptic, installNativeLinks, nativeAdapter, shareBaseUrl, startTelegram } from '../src/lib/native'
 import fixture from './fixtures/native/snapshot.json'
@@ -11,13 +18,17 @@ const seed = {
 }
 const runtime = () => ({
   isNativePlatform: vi.fn(() => true), getPlatform: vi.fn(() => 'android'),
-  isPluginAvailable: vi.fn(() => true), Plugins: { FpmiBridge: { readEmbeddedSnapshot: vi.fn(async () => seed), openExternal: vi.fn() } },
+  isPluginAvailable: vi.fn(() => true), Plugins: { FpmiBridge: {
+    readEmbeddedSnapshot: vi.fn(async () => seed), openExternal: vi.fn(),
+    readState: vi.fn(async (): Promise<{ state: string | null }> => ({ state: null })),
+    commitState: vi.fn(async ({ expectedRevision }: { expectedRevision: number; state: string }) => ({ revision: expectedRevision + 1 })),
+  } },
 })
 
 beforeEach(() => {
   vi.stubEnv('VITE_BUILD_TARGET', '')
   vi.stubGlobal('crypto', webcrypto)
-  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
   vi.stubGlobal('fetch', vi.fn())
 })
 afterEach(() => {
@@ -26,6 +37,151 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
+})
+
+describe('Capacitor state bridge', () => {
+  const initial = () => initialNativeState(fixture as Snapshot)
+  it.each(['', 'tauri', 'telegram', 'pwa'])('never reads or writes native preferences outside Capacitor (%s)', async host => {
+    const cap = runtime()
+    vi.stubGlobal('Capacitor', cap)
+    if (host === 'tauri') vi.stubEnv('VITE_BUILD_TARGET', 'tauri')
+    if (host === 'telegram') vi.stubGlobal('Telegram', { WebApp: {} })
+    if (host === 'pwa') vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    await expect(NativeSession.hydrate()).rejects.toThrow()
+    expect(nativeAdapter().commitState).toBeUndefined()
+    expect(cap.isNativePlatform).not.toHaveBeenCalled()
+    expect(cap.Plugins.FpmiBridge.readState).not.toHaveBeenCalled()
+    expect(cap.Plugins.FpmiBridge.commitState).not.toHaveBeenCalled()
+  })
+
+  it('strictly decodes reads and sends only validated UTF-8 JSON text with an exact CAS revision', async () => {
+    vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')
+    const cap = runtime(), bridge = cap.Plugins.FpmiBridge
+    vi.stubGlobal('Capacitor', cap)
+    const adapter = nativeAdapter()
+    expect(await adapter.readState!()).toBeNull()
+    const state = initial(), encoded = JSON.stringify(state)
+    bridge.readState.mockResolvedValueOnce({ state: encoded })
+    expect(await adapter.readState!()).toEqual(state)
+    bridge.readState.mockResolvedValueOnce({ state: `{"revision":1,${encoded.slice(1)}` })
+    await expect(adapter.readState!()).rejects.toThrow('duplicate')
+    await expect(adapter.commitState!({ state, expectedRevision: 1 })).rejects.toThrow()
+    await expect(adapter.commitState!({ state: { ...state, selection: [{ id: '000000000000', title: 'X', room: '' }] },
+      expectedRevision: 0 })).rejects.toThrow()
+    expect(bridge.commitState).not.toHaveBeenCalled()
+    expect(await adapter.commitState!({ state, expectedRevision: 0 })).toEqual({ revision: 1 })
+    expect(bridge.commitState).toHaveBeenCalledWith({ state: encoded, expectedRevision: 0 })
+  })
+
+  it('renders the first picker before CAS(0) and only an explicit dismissal applies the faculty', async () => {
+    vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    const cap = runtime(), bridge = cap.Plugins.FpmiBridge
+    vi.stubGlobal('Capacitor', cap)
+    const frame = vi.fn(() => 1)
+    vi.stubGlobal('requestAnimationFrame', frame)
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    vi.stubGlobal('scrollTo', vi.fn())
+    vi.stubGlobal('scrollBy', vi.fn())
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+    HTMLElement.prototype.scrollIntoView = vi.fn()
+    HTMLDialogElement.prototype.showModal = function () { this.open = true }
+    HTMLDialogElement.prototype.close = function () { this.open = false }
+    const get = vi.spyOn(Storage.prototype, 'getItem'), set = vi.spyOn(Storage.prototype, 'setItem')
+    const container = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(container)
+    let pickerAtCommit: string | null | undefined
+    bridge.commitState.mockImplementationOnce(async () => {
+      pickerAtCommit = container.querySelector('dialog[open]')?.getAttribute('aria-label')
+      return { revision: 1 }
+    })
+    try {
+      await act(async () => root.render(createElement(App, {})))
+      await act(async () => { await vi.waitFor(() => expect(frame).toHaveBeenCalled(), { timeout: 4000 }) })
+      const waitForWrites = (count: number) => act(async () => {
+        await vi.waitFor(() => expect(bridge.commitState).toHaveBeenCalledTimes(count), { timeout: 4000 })
+      })
+      await waitForWrites(1)
+      expect(pickerAtCommit).toBe('Выберите профиль')
+      const first = bridge.commitState.mock.calls[0][0]
+      expect(first.expectedRevision).toBe(0)
+      expect(JSON.parse(first.state)).toEqual(initial())
+      act(() => container.querySelector<HTMLButtonElement>('dialog button[aria-label="Закрыть"]')!.click())
+      await waitForWrites(2)
+      const faculty = JSON.parse(bridge.commitState.mock.calls[1][0].state) as NativeState
+      expect(faculty).toEqual(nextNativeState(initial(), () => ({ active: blank() })))
+      act(() => container.querySelector<HTMLButtonElement>('.tour-card footer button')!.click())
+      await waitForWrites(3)
+      expect(JSON.parse(bridge.commitState.mock.calls[2][0].state)).toEqual({ ...faculty, revision: 3, tourDone: true })
+      expect(get).not.toHaveBeenCalled()
+      expect(set).not.toHaveBeenCalled()
+      expect(fetch).not.toHaveBeenCalled()
+    } finally { act(() => root.unmount()); container.remove() }
+  }, 15000)
+
+  it('mounts only after hydration; ignores query/demo, search, previews and draft filters until a gesture applies settings', async () => {
+    vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    const cap = runtime(), bridge = cap.Plugins.FpmiBridge
+    vi.stubGlobal('Capacitor', cap)
+    const frame = vi.fn(() => 1), open = vi.fn()
+    vi.stubGlobal('requestAnimationFrame', frame)
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    vi.stubGlobal('indexedDB', { open })
+    vi.stubGlobal('scrollTo', vi.fn())
+    const get = vi.spyOn(Storage.prototype, 'getItem'), set = vi.spyOn(Storage.prototype, 'setItem')
+    history.replaceState(null, '', '/?day=2026-09-07&c=2&g=10&demo=weekend&palette=onyx')
+    HTMLDialogElement.prototype.showModal = function () { this.open = true }
+    HTMLDialogElement.prototype.close = function () { this.open = false }
+    const saved = nextNativeState(initial(), () => ({ active: { ...blank(), c: ['1'], g: ['2'] },
+      tourDone: true, appearance: { palette: 'stone', mode: 'dark' }, density: 'compact' }))
+    let release!: (value: { state: string }) => void
+    bridge.readState.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    const container = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(container)
+    const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click())
+    try {
+      await act(async () => root.render(createElement(App, {})))
+      expect(bridge.readState).toHaveBeenCalledOnce()
+      expect(container.querySelector('.dashboard')).toBeNull()
+      expect(bridge.readEmbeddedSnapshot).not.toHaveBeenCalled()
+      expect(bridge.commitState).not.toHaveBeenCalled()
+      await act(async () => {
+        release({ state: JSON.stringify(saved) })
+        await vi.waitFor(() => expect(frame).toHaveBeenCalledOnce(), { timeout: 4000 })
+      })
+      expect(document.documentElement.dataset.palette).toBe('stone')
+      expect(container.querySelector('[data-density="compact"]')).not.toBeNull()
+      expect(container.querySelector('.profile-bar')!.textContent).toContain('1 курс, 2')
+      expect(container.querySelector('dialog')).toBeNull()
+      click('button[aria-label="Поиск"]')
+      const input = container.querySelector('input[type="search"]')!
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'T1')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      click('dialog .row')
+      expect(container.querySelectorAll('dialog[open]')).toHaveLength(2)
+      act(() => { window.dispatchEvent(new Event('fpmi-back', { cancelable: true })) })
+      click('dialog button[aria-label="Закрыть"]')
+      click('.actions button:last-child')
+      click('dialog .choice')
+      click('dialog button[aria-label="Закрыть"]')
+      expect(bridge.commitState).not.toHaveBeenCalled()
+      click('button[aria-label="Настройки"]')
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[aria-label="Плотность"] button')!.click()
+        await vi.waitFor(() => expect(bridge.commitState).toHaveBeenCalledOnce(), { timeout: 4000 })
+      })
+      const write = bridge.commitState.mock.calls[0][0]
+      expect(write.expectedRevision).toBe(saved.revision)
+      expect(JSON.parse(write.state) as NativeState).toEqual({ ...saved, revision: saved.revision + 1, density: 'standard' })
+      expect(fetch).not.toHaveBeenCalled()
+      expect(open).not.toHaveBeenCalled()
+      expect(get).not.toHaveBeenCalled()
+      expect(set).not.toHaveBeenCalled()
+    } finally { act(() => root.unmount()); container.remove() }
+  }, 15000)
 })
 
 describe('platform boundary', () => {

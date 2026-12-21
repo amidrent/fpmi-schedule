@@ -14,6 +14,7 @@ import { blank, encode, matches, type Filters, type Profile } from './lib/filter
 import type { Slot, Snapshot } from './lib/model'
 import { cleanName, filterStats, initialFilters, pin, profileKey, profileLabel, subjectsFor, validProfiles, type Density } from './lib/profiles'
 import { backHandler, haptic, isCapacitor, isTauri, shareBaseUrl } from './lib/native'
+import { bookmarkEdit } from './lib/nativeState'
 import { applyTheme, load, readAppearance, save, type Appearance } from './lib/themes'
 import { focusDate, onDay, parity, validDate } from './lib/time'
 import { lessonPeriod, type Target } from './lib/windows'
@@ -27,9 +28,16 @@ function shareUrl(filters: Filters, date: string, base = location.pathname) {
   return url
 }
 
-function readProfiles() {
-  const profiles = load<unknown>('profiles', [])
-  return validProfiles(profiles) ? profiles.map(p => ({ ...p, name: cleanName(p.name) })) : []
+function browserPreferences() {
+  const saved = load<unknown>('profiles', [])
+  const profiles = validProfiles(saved) ? saved.map(p => ({ ...p, name: cleanName(p.name) })) : []
+  const oldHome = cleanName(String(load('home', '')))
+  const legacy = profiles.find(p => p.name === oldHome)
+  const raw = load<unknown>('homeKey', legacy ? profileKey(legacy.filters) : '')
+  const homeKey = typeof raw === 'string' ? raw : ''
+  const density: Density = load<string>('density', '') === 'compact' ? 'compact' : 'standard'
+  const active = initialFilters(location.search, profiles, homeKey, load('active', null)) ?? null
+  return { profiles, homeKey, density, active, appearance: readAppearance() }
 }
 
 // Browsing never owns the dashboard filters or date. Only the last layer can be dismissed.
@@ -41,7 +49,7 @@ export function App({ telegram = false }: { telegram?: boolean }) {
   const [hasDialog, setHasDialog] = useState(false)
   const appUpdate = useAppUpdate(hasDialog)
   useLayoutEffect(trackViewport, [])
-  if (sync.snapshot) return <Timetable snapshot={sync.snapshot} stale={sync.failed} updated={sync.updated}
+  if (sync.snapshot && (!isCapacitor() || sync.native)) return <Timetable snapshot={sync.snapshot} native={sync.native} stale={sync.failed} updated={sync.updated}
     appUpdate={appUpdate} onDialogChange={setHasDialog} acknowledge={sync.acknowledge} telegram={telegram} />
   return <main className="startup" role="status">
     <img src={`${import.meta.env.BASE_URL}mark.svg`} width={56} height={56} alt="" />
@@ -52,22 +60,14 @@ export function App({ telegram = false }: { telegram?: boolean }) {
   </main>
 }
 
-function Timetable({ snapshot, stale, updated, appUpdate, onDialogChange, acknowledge, telegram }: {
-  snapshot: Snapshot; stale: boolean; updated: boolean; acknowledge: () => void; telegram: boolean
+function Timetable({ snapshot, native, stale, updated, appUpdate, onDialogChange, acknowledge, telegram }: {
+  snapshot: Snapshot; native: ReturnType<typeof useSchedule>['native']; stale: boolean; updated: boolean; acknowledge: () => void; telegram: boolean
   appUpdate: ReturnType<typeof useAppUpdate>; onDialogChange: (open: boolean) => void
 }) {
   const data = snapshot.schedule, config = data.semesterConfig
-  const [appearance, setAppearance] = useState(readAppearance)
-  const [density, setDensity] = useState<Density>(() => load<string>('density', '') === 'compact' ? 'compact' : 'standard')
-  const [profiles, setProfiles] = useState(readProfiles)
-  const [home, setHome] = useState(() => {
-    const oldHome = cleanName(String(load('home', '')))
-    const legacy = profiles.find(p => p.name === oldHome)
-    const raw = load<unknown>('homeKey', legacy ? profileKey(legacy.filters) : '')
-    return typeof raw === 'string' ? raw : ''
-  })
-  const query = isCapacitor() ? '' : location.search
-  const [active, setActive] = useState(() => initialFilters(query, profiles, home, load('active', null)))
+  const [browser, setBrowser] = useState(() => native?.preferences ?? browserPreferences())
+  const { appearance, density, profiles, homeKey: home, active } = native?.preferences ?? browser
+  const query = native ? '' : location.search
   const filters = useMemo(() => active ?? blank(), [active])
   const [time, setTime] = useState<TimeMode>(() => {
     const demo = new URLSearchParams(query).get('demo')
@@ -127,22 +127,38 @@ function Timetable({ snapshot, stale, updated, appUpdate, onDialogChange, acknow
     setTime(value); setNow(next); setDate(focusDate(next.date, config, filters.p))
   }
   function changeAppearance(next: Appearance) {
-    setAppearance(next); save('palette', next.palette); save('mode', next.mode); haptic()
+    if (native) {
+      const patch = next.mode !== appearance.mode ? { mode: next.mode } : { palette: next.palette }
+      void native.change(current => ({ appearance: { ...current.appearance, ...patch } }))
+    } else {
+      setBrowser(prev => ({ ...prev, appearance: next }))
+      save('palette', next.palette); save('mode', next.mode)
+    }
+    haptic()
+  }
+  function changeDensity(value: Density) {
+    if (native) void native.change(() => ({ density: value }))
+    else { setBrowser(prev => ({ ...prev, density: value })); save('density', value) }
   }
   function select(day: string) {
     const chosen = focusDate(day, config)
-    if (filters.p !== 'all' && filters.p !== parity(chosen, config)) update({ ...filters, p: 'all' })
+    if (!native && filters.p !== 'all' && filters.p !== parity(chosen, config)) update({ ...filters, p: 'all' })
     setDate(chosen)
   }
-  function update(f: Filters) {
-    setActive(f); save('active', f); setParticipants(undefined)
+  function update(f: Filters, field?: 'sg' | 'p') {
+    if (native) void native.change(current => ({
+      active: field && current.active ? { ...current.active, [field]: f[field] } : f,
+    }))
+    else { setBrowser(prev => ({ ...prev, active: f })); save('active', f) }
+    setParticipants(undefined)
     const anchored = date === focusDate(now.date, config, filters.p)
     setDate(focusDate(anchored ? now.date : date, config, f.p))
   }
   function close() { setPanel(undefined); setToSave(undefined) }
   function choose(f: Filters) {
     // Check before update writes active. A returning user can have bookmarks but no default profile.
-    const welcome = !active && !load('tourDone', false) && load('active', null) === null && load('profiles', null) === null
+    const welcome = !active && (native ? !native.preferences.tourDone && !profiles.length
+      : !load('tourDone', false) && load('active', null) === null && load('profiles', null) === null)
     update(f); close(); setSettings(false)
     if (welcome) setPanel('tour')
     window.scrollTo(0, 0)
@@ -153,7 +169,19 @@ function Timetable({ snapshot, stale, updated, appUpdate, onDialogChange, acknow
     if (panel === 'diff') acknowledge()
     setPanel(panel)
   }
-  function storeProfiles(items: Profile[]) { setProfiles(items); save('profiles', items) }
+  function storeProfiles(items: Profile[], key?: string) {
+    if (native) void native.change(bookmarkEdit(profiles, items, home, key ?? home))
+    else {
+      setBrowser(prev => ({ ...prev, profiles: items, homeKey: key ?? prev.homeKey }))
+      save('profiles', items)
+      if (key !== undefined) save('homeKey', key)
+    }
+  }
+  function finishTour() {
+    if (native) void native.change(() => ({ tourDone: true }))
+    else save('tourDone', true)
+    close()
+  }
   function preview(filters: Filters, day = date) { setLayers(stack => [...stack, { filters, day }]) }
   function details(slot: Slot, day = date) {
     const today = !panel && !layers.length && day === now.date ? onDay(slots, day, config) : []
@@ -163,6 +191,13 @@ function Timetable({ snapshot, stale, updated, appUpdate, onDialogChange, acknow
   function back() { setLayers(stack => stack.slice(0, -1)) }
   const agenda = { data, slots, date, select, week: filters.p, now, details }
   return <div className="shell" data-density={density}>
+    {native?.problem === 'read-only' && <p className="notice" role="alert">Изменения не сохраняются. Обновите приложение.</p>}
+    {native?.problem === 'unreadable' && <button className="notice" onClick={() => location.reload()}>
+      Не удалось прочитать настройки. Изменения не сохраняются. Повторить
+    </button>}
+    {native?.problem === 'unsaved' && <button className="notice" onClick={native.retry}>
+      <RefreshCw size={17} />Не удалось сохранить изменения. Повторить
+    </button>}
     {stale && <p className="notice" role="status"><WifiOff size={17} />Сохранённая версия от {syncDate(data.generatedAt)}</p>}
     {appUpdate.deferred && <button className="notice" onClick={appUpdate.applyUpdate}><RefreshCw size={17} />Доступно обновление. Обновить</button>}
     {appUpdate.apk && <a className="notice" href={appUpdate.apk.apkUrl} target="_blank" rel="noreferrer">
@@ -171,14 +206,15 @@ function Timetable({ snapshot, stale, updated, appUpdate, onDialogChange, acknow
     {updated && <button className="notice" onClick={() => open('diff')}>Расписание обновилось. Изменения ({snapshot.version.diffCount})</button>}
     <Today {...agenda} profile={profileLabel(filters)} count={stats.count}
       settings={() => setSettings(true)} open={open} />
-    {settings && <Settings {...{ data, filters, profiles, update, appearance, density, time, open }} hidden={stats.hidden}
-      setAppearance={changeAppearance} setDensity={v => { setDensity(v); save('density', v) }} close={() => setSettings(false)} />}
+    {settings && <Settings {...{ data, filters, profiles, appearance, density, time, open }} hidden={stats.hidden}
+      update={f => update(f, f.sg !== filters.sg ? 'sg' : 'p')}
+      setAppearance={changeAppearance} setDensity={changeDensity} close={() => setSettings(false)} />}
     {panel === 'week' && <WeekSheet {...agenda} close={close} />}
     {panel === 'search' && <SearchSheet data={data} preview={preview} close={close}
       details={slot => details(slot, lessonPeriod(data, date, slot).day)} />}
     {panel === 'profile' && <ProfilePicker {...{ data, filters, profiles, choose }} firstRun={!active} close={closePicker} saved={() => open('saved')} />}
     {panel === 'saved' && <SavedProfiles {...{ profiles, home, choose }} close={closePicker} filters={toSave ?? filters}
-      update={(items, key) => { storeProfiles(items); setHome(key); save('homeKey', key) }} />}
+      update={storeProfiles} />}
     {panel === 'filters' && <FilterSheet data={data} filters={filters} apply={choose}
       store={f => { setToSave(f); open('saved') }} close={close} />}
     {panel === 'session' && <SessionSheet close={close} />}
@@ -187,7 +223,7 @@ function Timetable({ snapshot, stale, updated, appUpdate, onDialogChange, acknow
     {panel === 'time' && <TimeSheet time={time} change={changeTime} close={close} />}
     {panel === 'about' && <AboutSheet data={data} update={appUpdate} url={shareUrl(filters, date, shareBaseUrl()).href}
       close={close} replay={() => { setSettings(false); setPanel('tour') }} />}
-    {panel === 'tour' && <Onboarding close={() => { save('tourDone', true); close() }} />}
+    {panel === 'tour' && <Onboarding close={finishTour} />}
     {panel === 'rooms' && <Rooms {...{ data, date, now, preview, close }} />}
     {panel === 'windows' && <Windows {...{ data, date, now, preview, close }} selected={participants ?? []} setSelected={setParticipants} />}
     {layers.map((layer, depth) => 'slot' in layer

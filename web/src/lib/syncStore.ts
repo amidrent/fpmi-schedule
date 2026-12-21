@@ -1,9 +1,134 @@
 import { dataRoots, requestPolicy } from './endpoints'
 import type { Snapshot } from './model'
-import { isCapacitor } from './native'
-import { byteLimits, freshness, parseStrictJson, verifySnapshot, verifyVersion } from './nativeState'
+import { isCapacitor, nativeAdapter, type NativeAdapter } from './native'
+import { byteLimits, freshness, initialNativeState, nextNativeState, parseStrictJson, verifySnapshot, verifyVersion,
+  type NativeEdit, type NativePreferences, type NativeState } from './nativeState'
+import { initialFilters } from './profiles'
 
 export { contentHash, verifySnapshot } from './nativeState'
+
+function hasCode(error: unknown, code: string) {
+  return !!error && typeof error === 'object' && 'code' in error && error.code === code
+}
+
+type Publication = { snapshot: Snapshot; rejected?: boolean }
+type StateProblem = 'read-only' | 'unreadable' | 'unsaved'
+
+/** One queue for APK adoption, user gestures and refresh. The UI may preview
+ * unsaved preferences, but a downloaded snapshot is not published until CAS. */
+export class NativeSession {
+  private readonly pending: (NativeEdit | Publication)[] = []
+  private writing?: Promise<void>
+  private local?: NativePreferences
+  onChange?: () => void
+
+  private constructor(private readonly adapter: NativeAdapter, private readonly boot: NativeState,
+    private confirmed: NativeState | null, private problem?: StateProblem) {}
+
+  static async hydrate(adapter = nativeAdapter()) {
+    if (!isCapacitor() || !adapter.readEmbeddedSnapshot) throw new Error('Missing local timetable')
+    let problem: StateProblem | undefined = !adapter.readState || !adapter.commitState ? 'read-only' : undefined
+    let saved: NativeState | null = null
+    try { saved = await adapter.readState?.() ?? null }
+    catch (error) {
+      if (hasCode(error, 'READ_ONLY')) problem = 'read-only'
+      else if (hasCode(error, 'IO_ERROR')) problem = 'unreadable'
+      else throw error
+    }
+    // A bad or older APK seed must never displace a valid on-device publication.
+    const seed = saved ? await adapter.readEmbeddedSnapshot().catch(() => undefined) : await adapter.readEmbeddedSnapshot()
+    const boot = saved ?? initialNativeState(seed!)
+    const session = new NativeSession(adapter, boot, saved, problem)
+    // Hydration is read-only. Stage home resolution and APK adoption together;
+    // React starts the writer only after the picker/dashboard has mounted.
+    if (saved) {
+      let newer: Snapshot | undefined
+      try {
+        if (seed && freshness(seed.version, saved.snapshot.version) === 'newer') newer = seed
+      } catch { /* equal-time split: retain the committed publication */ }
+      if (saved.homeKey || newer) session.pending.push(({ profiles, homeKey, active }) => ({
+        active: initialFilters('', profiles, homeKey, active) ?? null, snapshot: newer,
+      }))
+    }
+    return session
+  }
+
+  get state() { return this.confirmed ?? this.boot }
+  private get locked() { return this.problem === 'read-only' || this.problem === 'unreadable' }
+  get view() {
+    const preferences = this.local ?? this.pending.reduce<NativePreferences>((current, edit) =>
+      typeof edit === 'function' ? { ...current, ...edit(current) } : current, this.state)
+    return { preferences, problem: this.problem, change: this.change, retry: this.retry }
+  }
+
+  private async write(edit?: NativeEdit) {
+    const { readState, commitState } = this.adapter
+    if (!readState || !commitState) throw new Error('Missing state bridge')
+    for (let attempt = 0; ; attempt++) {
+      const base = this.confirmed
+      const next = base ? (edit ? nextNativeState(base, edit) : base) : this.boot
+      if (next === base) return
+      try {
+        const { revision } = await commitState({ expectedRevision: base?.revision ?? 0, state: next })
+        if (revision !== next.revision) throw new Error('Unconfirmed native revision')
+        this.confirmed = next
+        return
+      } catch (error) {
+        if (attempt !== 0 || !hasCode(error, 'CONFLICT')) throw error
+        const latest = await readState()
+        if (!latest) throw new Error('Missing competing native state')
+        this.confirmed = latest
+      }
+    }
+  }
+
+  change = (edit: NativeEdit) => {
+    if (this.locked) {
+      const current = this.view.preferences
+      this.local = { ...current, ...edit(current) }
+    } else this.pending.push(edit)
+    this.onChange?.()
+    return this.problem ? Promise.resolve() : this.retry()
+  }
+
+  async install(snapshot: Snapshot) {
+    if (this.problem) throw new Error('State not writable')
+    const job: Publication = { snapshot }
+    this.pending.push(job)
+    await this.retry()
+    if (job.rejected || this.problem) throw new Error('Schedule not saved')
+  }
+
+  retry = (): Promise<void> => {
+    if (this.locked) return Promise.resolve()
+    return this.writing ??= Promise.resolve().then(async () => {
+      try {
+        if (!this.confirmed) await this.write()
+        while (this.pending.length) {
+          const job = this.pending[0]
+          if (typeof job === 'function') await this.write(job)
+          else {
+            try { await this.write(() => ({ snapshot: job.snapshot })) }
+            catch (error) {
+              if (hasCode(error, 'IO_ERROR') || hasCode(error, 'READ_ONLY') || hasCode(error, 'CONFLICT')) throw error
+              // A rejected publication (including an equal-time split after a
+              // conflict) must not poison the queue for later user gestures.
+              job.rejected = true
+            }
+          }
+          this.pending.shift()
+        }
+        this.problem = undefined
+      } catch (error) {
+        // Retain the intended deltas, not a stale serialized record, for explicit retry.
+        this.problem = hasCode(error, 'READ_ONLY') ? 'read-only' : 'unsaved'
+      } finally {
+        this.writing = undefined
+        this.onChange?.()
+      }
+    })
+  }
+}
 
 const dbName = 'fpmi-offline-v1'
 const store = 'confirmed'
@@ -19,6 +144,7 @@ function openStore(): Promise<IDBDatabase> {
 
 // The schedule, change log and publication marker are always one atomic record.
 export async function readSnapshot(): Promise<Snapshot | undefined> {
+  if (isCapacitor()) return undefined
   const db = await openStore()
   try {
     const saved = await new Promise<unknown>((resolve, reject) => {

@@ -4,13 +4,18 @@ import { applyTheme, readAppearance } from './lib/themes'
 import { installNativeLinks, isCapacitor, startTelegram } from './lib/native'
 import './style.css'
 
+const root = createRoot(document.getElementById('root')!)
 if (isCapacitor()) {
   installNativeLinks()
+  // Timetable applies the verified native appearance before its first paint.
+  // Never use WebView preferences or URL overrides while hydration is pending.
   applyTheme({ palette: 'graphite', mode: 'system' })
-} else applyTheme(readAppearance())
-const root = createRoot(document.getElementById('root')!)
-root.render(<App />)
-startTelegram(() => {
+  root.render(<App />)
+} else {
   applyTheme(readAppearance())
-  root.render(<App telegram />)
-})
+  root.render(<App />)
+  startTelegram(() => {
+    applyTheme(readAppearance())
+    root.render(<App telegram />)
+  })
+}

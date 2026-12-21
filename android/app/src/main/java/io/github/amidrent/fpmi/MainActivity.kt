@@ -46,7 +46,9 @@ class MainActivity : BridgeActivity() {
         val version = runCatching { WebViewCompat.getCurrentWebViewPackage(this)?.versionName }.getOrNull()
         if (!supportsWebView(version, config.minWebViewVersion)) return
         registerPlugin(LockedWebViewPlugin::class.java)
-        registerPlugin(FpmiBridgePlugin::class.java)
+        // Capacitor's verbose dispatch log includes all method arguments. Fail
+        // closed if a build accidentally enables it, even on a debug device.
+        if (!config.isLoggingEnabled) registerPlugin(FpmiBridgePlugin::class.java)
         super.load()
         bridge.webView.settings.apply {
             allowFileAccess = false

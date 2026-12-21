@@ -1,6 +1,6 @@
 import { endpoints, isReleaseApk, legacyDataRoot, requestPolicy } from './endpoints'
 import type { Snapshot } from './model'
-import { byteLimits, parseStrictJson, verifySnapshot, type NativeState } from './nativeState'
+import { byteLimits, deserializeNativeState, parseStrictJson, serializeNativeState, verifySnapshot, type NativeState } from './nativeState'
 import * as telegram from './telegram'
 
 export type Host = 'web' | 'pwa' | 'telegram' | 'android' | 'ios'
@@ -39,6 +39,8 @@ interface CapacitorRuntime {
   getPlatform(): string
   isPluginAvailable(name: string): boolean
   Plugins?: { FpmiBridge?: {
+    readState?(): Promise<{ state: string | null }>
+    commitState?(input: { expectedRevision: number; state: string }): Promise<{ revision: number }>
     readEmbeddedSnapshot(): Promise<Record<keyof Snapshot, string>>
     openExternal?(options: { url: string }): Promise<void>
     saveCalendar?(options: { ics: string }): Promise<void>
@@ -62,6 +64,21 @@ export function nativeAdapter(): NativeAdapter {
   if (typeof bridge?.readEmbeddedSnapshot !== 'function') throw new Error('Missing native seed reader')
   return {
     host,
+    // The plugin transports the document as bounded text: JSONObject would
+    // otherwise lose duplicate keys before Kotlin could validate them.
+    readState: typeof bridge.readState === 'function' ? async () => {
+      const { state } = await bridge.readState!()
+      if (state === null) return null
+      if (typeof state !== 'string') throw new Error('Invalid native response')
+      return deserializeNativeState(state, { rebuildSelection: true })
+    } : undefined,
+    commitState: typeof bridge.commitState === 'function' ? async ({ expectedRevision, state }) => {
+      if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || state.revision !== expectedRevision + 1) {
+        throw new Error('Invalid native revision')
+      }
+      const encoded = await serializeNativeState(state)
+      return bridge.commitState!({ expectedRevision, state: encoded })
+    } : undefined,
     async readEmbeddedSnapshot() {
       const raw = await bridge.readEmbeddedSnapshot()
       return verifySnapshot({

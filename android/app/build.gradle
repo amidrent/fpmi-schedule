@@ -39,6 +39,10 @@ android {
         resValue 'color', 'ground_light', color(":root[data-resolved='light']", 'ground')
         resValue 'color', 'ground_dark', color(':root', 'swatch-onyx')
     }
+    compileOptions {
+        // java.time (Minsk civil days and instants) on API 24 and 25.
+        coreLibraryDesugaringEnabled = true
+    }
     buildTypes {
         release {
             minifyEnabled = true
@@ -50,6 +54,7 @@ android {
 kotlin { jvmToolchain(21) }
 
 dependencies {
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     implementation project(':capacitor-android')
     implementation project(':capacitor-cordova-android-plugins')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"

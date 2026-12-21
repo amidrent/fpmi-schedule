@@ -184,10 +184,44 @@ export function buildSelection(slots: Slot[], active: Filters | null): NativeSta
     .map(s => ({ id: s.id, title: widgetSubject(s.discipline), room: roomLabel(s) }))
 }
 
-async function checkedState(value: unknown) {
+export type NativePreferences = Pick<NativeState, 'active' | 'profiles' | 'homeKey' | 'density' | 'tourDone' | 'appearance' | 'notifications'>
+export type NativeEdit = (current: NativePreferences) => Partial<NativePreferences> & { snapshot?: Snapshot }
+
+/** Re-run the intent against the latest confirmed record, not a captured copy of it. */
+export function nextNativeState(current: NativeState, edit: NativeEdit): NativeState {
+  const { snapshot: publication, ...preferences } = edit(current)
+  const snapshot = publication && freshness(publication.version, current.snapshot.version) === 'newer'
+    ? publication : current.snapshot
+  const changed = (Object.keys(preferences) as (keyof NativePreferences)[])
+    .filter(key => canonical(preferences[key]) !== canonical(current[key]))
+  if (!changed.length && snapshot === current.snapshot) return current
+  const next = { ...current, ...preferences, snapshot, revision: current.revision + 1 }
+  if (!next.active) next.notifications = { ...next.notifications, enabled: false }
+  if (changed.includes('active') || snapshot !== current.snapshot) next.selection = buildSelection(snapshot.schedule.slots, next.active)
+  return next
+}
+
+// The bookmark editor emits a list. Preserve any unrelated pins or home change
+// committed by a competing writer, including on a retry after a failed save.
+export function bookmarkEdit(before: Profile[], after: Profile[], home: string, nextHome: string): NativeEdit {
+  const key = (p: Profile) => profileKey(p.filters)
+  const original = new Map(before.map(p => [key(p), p.name]))
+  const remaining = new Set(after.map(key))
+  const removed = new Set([...original.keys()].filter(k => !remaining.has(k)))
+  const added = after.filter(p => original.get(key(p)) !== p.name)
+  const replaced = new Set(added.map(key))
+  return current => {
+    const profiles = [...added, ...current.profiles.filter(p => !removed.has(key(p)) && !replaced.has(key(p)))]
+    const chosen = home === nextHome || (removed.has(home) && !nextHome) ? current.homeKey : nextHome
+    return { profiles, homeKey: profiles.some(p => key(p) === chosen) ? chosen : '' }
+  }
+}
+
+async function checkedState(value: unknown, rebuildSelection = false) {
   if (!schema.state(value)) throw new Error('Invalid native state')
   // Capture the same generation that we validate before yielding to Web Crypto.
-  const encoded = bounded(JSON.stringify(value), byteLimits.state)
+  let state = value
+  let encoded = bounded(JSON.stringify(value), byteLimits.state)
   const { active, profiles, homeKey, snapshot, selection } = value
   if ((active && !validFilters(active)) || !validProfiles(profiles)) throw new Error('Invalid filters')
   const keys = new Set(profiles.map(p => profileKey(p.filters)))
@@ -197,9 +231,15 @@ async function checkedState(value: unknown) {
   // checks membership, completeness, uniqueness, order and both display strings.
   const expected = buildSelection(snapshot.schedule.slots, active)
   if (selection.length !== expected.length || expected.some(({ id, title, room }, i) =>
-    selection[i].id !== id || selection[i].title !== title || selection[i].room !== room)) throw new Error('Invalid selection')
+    selection[i].id !== id || selection[i].title !== title || selection[i].room !== room)) {
+    // Only hydration may rederive a stale index. Never relax validation of a
+    // commit or trust display strings supplied in place of the projection.
+    if (!rebuildSelection) throw new Error('Invalid selection')
+    state = { ...value, selection: expected }
+    encoded = bounded(JSON.stringify(state), byteLimits.state)
+  }
   await verifyPublication(snapshot)
-  return { state: value, encoded }
+  return { state, encoded }
 }
 
 export async function validateNativeState(value: unknown): Promise<NativeState> {
@@ -210,6 +250,6 @@ export async function serializeNativeState(state: NativeState) {
   return (await checkedState(state)).encoded
 }
 
-export async function deserializeNativeState(input: string | Uint8Array) {
-  return validateNativeState(parseStrictJson(input))
+export async function deserializeNativeState(input: string | Uint8Array, { rebuildSelection = false } = {}) {
+  return (await checkedState(parseStrictJson(input), rebuildSelection)).state
 }

@@ -1,29 +1,36 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Snapshot } from './lib/model'
-import { checkApkUpdate, isCapacitor, isTauri, nativeAdapter, type ApkUpdate } from './lib/native'
-import { checkUpdate, readSnapshot } from './lib/syncStore'
+import { checkApkUpdate, isCapacitor, isTauri, type ApkUpdate } from './lib/native'
+import { checkUpdate, NativeSession, readSnapshot } from './lib/syncStore'
 
 export { checkApkUpdate }
 declare const __APP_VERSION__: string
 
 export function useSchedule() {
   const [snapshot, setSnapshot] = useState<Snapshot>()
+  const [native, setNative] = useState<NativeSession['view']>()
   const [failed, setFailed] = useState(false)
   const [updated, setUpdated] = useState(false)
   useEffect(() => {
     let current: Snapshot | undefined, busy = false, disposed = false
-    let frame: number | undefined
+    let frame: number | undefined, session: NativeSession | undefined
+    function publish(next: Snapshot) {
+      if (disposed) return
+      if (current && current.version.contentHash !== next.version.contentHash) setUpdated(true)
+      current = next
+      if (session) setNative(session.view)
+      setSnapshot(next)
+    }
     async function refresh() {
       if (disposed || busy || frame !== undefined) return
       busy = true
       try {
         if (!current && isCapacitor()) {
-          const { readEmbeddedSnapshot } = nativeAdapter()
-          if (!readEmbeddedSnapshot) throw new Error('Missing native seed reader')
-          // The adapter strictly decodes and verifies all three APK assets.
-          current = await readEmbeddedSnapshot()
+          const hydrated = await NativeSession.hydrate()
           if (disposed) return
-          setSnapshot(current)
+          session = hydrated
+          hydrated.onChange = () => publish(hydrated.state.snapshot)
+          publish(hydrated.state.snapshot)
           frame = requestAnimationFrame(() => { frame = undefined; void refresh() })
           return
         }
@@ -35,10 +42,9 @@ export function useSchedule() {
         if (current && !navigator.onLine) { setFailed(true); return }
         const next = await checkUpdate(current)
         if (disposed) return
-        if (current && current.version.contentHash !== next.version.contentHash) setUpdated(true)
-        current = next
-        setSnapshot(next)
-        setFailed(false)
+        if (session && next !== current) await session.install(next)
+        else if (!session) publish(next)
+        if (!disposed) setFailed(false)
       } catch { if (!disposed) setFailed(true) }
       finally { busy = false }
     }
@@ -51,6 +57,7 @@ export function useSchedule() {
     document.addEventListener('visibilitychange', visible)
     return () => {
       disposed = true
+      if (session) session.onChange = undefined
       if (frame !== undefined) cancelAnimationFrame(frame)
       clearInterval(timer)
       window.removeEventListener('online', refresh)
@@ -58,7 +65,11 @@ export function useSchedule() {
       document.removeEventListener('visibilitychange', visible)
     }
   }, [])
-  return { snapshot, failed, updated, acknowledge: () => setUpdated(false) }
+  // Stable per hydrated session, not per preference change. In particular an
+  // IO failure must not start a persistence loop or delay first local paint.
+  const startWriter = native?.retry
+  useEffect(() => { void startWriter?.() }, [startWriter])
+  return { snapshot, native, failed, updated, acknowledge: () => setUpdated(false) }
 }
 
 const reloadPage = () => location.reload()
