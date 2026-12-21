@@ -35,7 +35,8 @@ async function browserPath() {
 async function inspect(page, label) {
   const result = await page.evaluate(async () => {
     await document.fonts.ready
-    await Promise.allSettled(document.getAnimations().map(a => a.finished))
+    // Wait for the finite SVG assembly, not the subsequent perpetual carousel drift.
+    await Promise.allSettled(document.getAnimations().filter(a => a.animationName !== 'orn-drift').map(a => a.finished))
     const scope = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body
     const boxes = [document.documentElement, scope, ...scope.querySelectorAll('.sheet, .sheet-body, .shell, .agenda, .day-strip, .settings-controls, .row, .widget, .lesson, .segments, .calendar, .month-grid, .preview, .room-grid, .session-levels button, .session-window, .session-schedules, .session-credits, .tour-card, .tour-card header, .tour-card footer')]
     const nativeDate = document.querySelectorAll('input[type=date]').length
@@ -72,6 +73,27 @@ async function inspect(page, label) {
   assert.deepEqual(result.badMapNums, [], `${label}: map labels must use proportional-nums`)
   assert.deepEqual(result.forbiddenMap, [], `${label}: nonexistent service in DOM`)
   assert.equal(result.mainBuildingLabels, 0, `${label}: main building ГК should be omitted in room labels`)
+}
+
+async function checkOrnaments(page) {
+  const ornaments = page.locator('.widget > .card-ornament')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const motion = await ornaments.evaluateAll(svgs => svgs.map(svg => {
+    const animations = svg.getAnimations({ subtree: true })
+    const drift = animations.find(a => a.animationName === 'orn-drift').effect.getComputedTiming()
+    const assembly = animations.filter(a => a.animationName === 'orn-trace' || a.animationName === 'orn-pop')
+    return [getComputedStyle(svg).opacity, Math.max(...assembly.map(a => a.effect.getComputedTiming().endTime)),
+      drift.delay, drift.duration, drift.iterations === Infinity]
+  }))
+  assert.deepEqual(motion, ['0.07', '0.05', '0.07'].map(opacity => [opacity, 2000, 2000, 18000, true]))
+  // Interrupt assembly. The entire illustration must be visible immediately, not frozen partway.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  assert.ok(await ornaments.evaluateAll(svgs => svgs.every(svg => !svg.getAnimations({ subtree: true }).length &&
+    [...svg.querySelectorAll('.orn-line, .orn-node, .orn-drift')].every(el => {
+      const s = getComputedStyle(el)
+      return s.opacity === '1' && s.transform === 'none' && parseFloat(s.strokeDashoffset) === 0
+    }))))
+  console.log('Ornaments: 7/5/7% ink, 2s assembly, 18s drift, instantaneous reduced motion: PASS')
 }
 
 async function assertTheme(page, palette, mode, resolved = mode) {
@@ -929,6 +951,7 @@ export async function auditWidgets(base, { publish, save = true } = {}) {
     await go(page, dark)
     await assertTheme(page, 'graphite', 'dark')
     await capture(page, 'graphite-dark')
+    await checkOrnaments(page)
     await measure(page)
     assert.equal(await page.locator('.primary-widget .dial').innerText(), '50м')
     assert.equal(await page.locator('.lesson[aria-current=time]').count(), 1)

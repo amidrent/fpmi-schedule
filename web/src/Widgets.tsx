@@ -35,7 +35,8 @@ export function Widgets({ data, slots, lessons, date, week, now, open, details }
   const live = useMemo(() => liveMetric(slots, data.semesterConfig, now, week), [slots, data, now, week])
   const { slot } = live
   // Breaks and days without classes may still preview a later slot.
-  const ornament = live.kind === 'break' || 'date' in live ? 'default' : subjectOrnament(slot?.discipline)
+  const ornament = live.kind === 'break' || 'date' in live ? 'default'
+    : subjectOrnament(slot?.discipline, slot?.groups[0]?.department)
   const { longest, campus, end } = daySummary(lessons)
   const next = live.kind === 'live' && date === now.date ? followingLesson(live.slot, lessons) : undefined
   const rooms = useMemo(() => inTerm(now.date, data.semesterConfig)
@@ -45,7 +46,7 @@ export function Widgets({ data, slots, lessons, date, week, now, open, details }
   return <section className="carousel" aria-label="Сводка">
     <button className={`widget surface primary-widget ${live.kind}`}
       onClick={() => slot ? details(slot, 'date' in live && live.date ? live.date : now.date) : open('week')}>
-      <CardOrnament variant={ornament} />
+      <CardOrnament key={ornament} variant={ornament} />
       <span className="widget-top">
         <span className="sr-only">{live.description}</span>
         <Ring value={live.value} progress={live.progress} />
