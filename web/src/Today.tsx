@@ -41,6 +41,9 @@ function Lesson({ slot, time, details, preview }: { slot: Slot; time?: string; d
   const { start, end } = effective(slot)
   const active = time && start && end && start <= time && time < end
   const simple = slot.rooms.length === 1 && slot.roomNumber
+  const external = slot.rooms.length <= 1 && (slot.building === 'Другое' || (!simple && (slot.roomRaw?.length ?? 0) > 10))
+  const duplicate = external && slot.roomRaw?.trim().toLowerCase() === slot.discipline.trim().toLowerCase()
+  const address = external && !duplicate && slot.roomRaw ? slot.roomRaw : undefined
   return <button className="lesson" onClick={() => details(slot)} aria-current={active ? 'time' : undefined}>
     <span className="times">
       <strong>{start ?? '—'}</strong><small>{end ?? '—'}</small>
@@ -54,8 +57,9 @@ function Lesson({ slot, time, details, preview }: { slot: Slot; time?: string; d
     </span>
     <span className="room" role="img" aria-label={roomLabel(slot)}>
       {simple ? <><strong>{slot.roomNumber}</strong>{buildingSuffix(slot.building) && <small>{slot.building}</small>}</>
-        : <small>{slot.rooms.length > 1 ? `${slot.rooms.length} ауд.` : slot.roomRaw || '—'}</small>}
+        : address ? null : <small>{slot.rooms.length > 1 ? `${slot.rooms.length} ауд.` : external ? '—' : slot.roomRaw || '—'}</small>}
     </span>
+    {address && <small className="lesson-address">{address}</small>}
   </button>
 }
 

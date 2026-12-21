@@ -127,8 +127,9 @@
 .subject.lab { --kind: var(--status-lab); }
 .subject.ksr { --kind: var(--status-break); }
 .subject small { font-size: .90625rem; letter-spacing: -.01em; text-wrap: pretty; }
-.room { text-align: right; }
+.room { text-align: right; overflow-wrap: normal; word-break: normal; hyphens: none; }
 .room small { font-size: .8125rem; margin-top: 8px; }
+.lesson-address { grid-column: 2 / -1; margin-top: 6px; padding-left: 11px; color: var(--ink-secondary); text-wrap: pretty; }
 .break-band {
   display: flex; align-items: center; gap: 12px; height: 38px; color: var(--ink-secondary);
   font-size: .84375rem; font-weight: 400;
