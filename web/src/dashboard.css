@@ -24,20 +24,17 @@
   text-align: left; --ring-ink: var(--ink-muted);
 }
 .widget > :not(.card-ornament) { position: relative; z-index: 1; }
-/* End at the copy's grid line so even a multi-line title stays on a clean surface. */
+/* Keep the mask fixed above the copy and cap the viewBox scale at 1 for an 8px maximum shift. */
 .card-ornament {
-  position: absolute; grid-row-end: 2; top: 0; right: 0; width: min(100%, 320px); height: 100%;
+  position: absolute; grid-row-end: 2; top: 0; right: 0;
+  width: min(100%, 304px); height: 100%; max-height: 263px;
   pointer-events: none; color: var(--ink-primary); opacity: 0.07;
-  mask-image: linear-gradient(90deg, transparent 88px, currentColor 142px),
+  mask-image: linear-gradient(90deg, transparent 88px, currentColor 142px, currentColor calc(100% - 32px), transparent calc(100% - 8px)),
     linear-gradient(currentColor calc(100% - 36px), transparent calc(100% - 6px));
   mask-composite: intersect;
   --orn-ease: cubic-bezier(.22, 1, .36, 1);
 }
-.orn-drift {
-  /* Move inside the fixed mask. Hold the opening position until assembly ends. */
-  transform-origin: 66% 25%;
-  animation: orn-drift 18s ease-in-out 2s infinite backwards;
-}
+.orn-parallax { transform: translate3d(var(--orn-shift, 0px), 0, 0); }
 .card-ornament[data-ornament='topography'] { opacity: 0.05; stroke-width: 1.35; }
 .orn-line {
   stroke-dasharray: 1; stroke-dashoffset: 0;
@@ -55,12 +52,6 @@
 @keyframes orn-pop {
   from { opacity: 0; transform: scale(.15); }
   to { opacity: 1; transform: scale(1); }
-}
-@keyframes orn-drift {
-  /* Rotate only the offset. Stretch the 4px orbit to 5px horizontally, not the artwork. */
-  0% { transform: scaleX(1.25) rotate(0turn) translate3d(0, -4px, 0) rotate(0turn) scaleX(.8) scale(1); }
-  50% { transform: scaleX(1.25) rotate(.5turn) translate3d(0, -4px, 0) rotate(-.5turn) scaleX(.8) scale(1.018); }
-  100% { transform: scaleX(1.25) rotate(1turn) translate3d(0, -4px, 0) rotate(-1turn) scaleX(.8) scale(1); }
 }
 .widget.primary-widget { flex-basis: min(78vw, 390px); }
 .widget.live, .widget.availability { --ring-ink: var(--status-live); }
@@ -160,6 +151,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .day-content { transform: none; }
-  .orn-drift, .orn-line, .orn-node { animation: none; transform: none; }
+  .orn-parallax, .orn-line, .orn-node { animation: none; transform: none !important; }
   .orn-line, .orn-node { opacity: 1; stroke-dasharray: none; stroke-dashoffset: 0; }
 }

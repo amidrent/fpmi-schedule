@@ -35,8 +35,8 @@ async function browserPath() {
 async function inspect(page, label) {
   const result = await page.evaluate(async () => {
     await document.fonts.ready
-    // Wait for the finite SVG assembly, not the subsequent perpetual carousel drift.
-    await Promise.allSettled(document.getAnimations().filter(a => a.animationName !== 'orn-drift').map(a => a.finished))
+    const finite = document.getAnimations().filter(a => Number.isFinite(a.effect.getComputedTiming().endTime))
+    await Promise.allSettled(finite.map(a => a.finished))
     const scope = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body
     const boxes = [document.documentElement, scope, ...scope.querySelectorAll('.sheet, .sheet-body, .shell, .agenda, .day-strip, .settings-controls, .row, .widget, .lesson, .segments, .calendar, .month-grid, .preview, .room-grid, .session-levels button, .session-window, .session-schedules, .session-credits, .tour-card, .tour-card header, .tour-card footer')]
     const nativeDate = document.querySelectorAll('input[type=date]').length
@@ -80,20 +80,58 @@ async function checkOrnaments(page) {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   const motion = await ornaments.evaluateAll(svgs => svgs.map(svg => {
     const animations = svg.getAnimations({ subtree: true })
-    const drift = animations.find(a => a.animationName === 'orn-drift').effect.getComputedTiming()
     const assembly = animations.filter(a => a.animationName === 'orn-trace' || a.animationName === 'orn-pop')
-    return [getComputedStyle(svg).opacity, Math.max(...assembly.map(a => a.effect.getComputedTiming().endTime)),
-      drift.delay, drift.duration, drift.iterations === Infinity]
+    const infinite = animations.filter(a => a.effect.getComputedTiming().iterations === Infinity)
+    return [getComputedStyle(svg).opacity, Math.max(...assembly.map(a => a.effect.getComputedTiming().endTime)), infinite.length]
   }))
-  assert.deepEqual(motion, ['0.07', '0.05', '0.07'].map(opacity => [opacity, 2000, 2000, 18000, true]))
+  assert.deepEqual(motion, ['0.07', '0.05', '0.07'].map(opacity => [opacity, 2000, 0]))
+
+  const carousel = page.locator('.carousel')
+  // Media changes and the initial ResizeObserver delivery can land on different frames.
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.availability .card-ornament')).getPropertyValue('--orn-shift') === '-8px')
+  const shifts = await carousel.evaluate(async el => {
+    const cards = [...el.querySelectorAll('.widget')]
+    const step = cards[0].offsetWidth / 4
+    const second = cards[1].offsetLeft - cards[0].offsetLeft
+    const samples = []
+    // Hold intermediate swipe positions, including a reversal, without native snapping between samples.
+    el.style.scrollSnapType = 'none'
+    try {
+      for (const left of [0, step, 2 * step, 3 * step, 2 * step, second, el.scrollWidth - el.clientWidth]) {
+        el.scrollLeft = left
+        await new Promise(requestAnimationFrame)
+        await new Promise(requestAnimationFrame)
+        samples.push(cards.map(card => {
+          const style = getComputedStyle(card.querySelector('.orn-parallax'))
+          const shift = parseFloat(style.getPropertyValue('--orn-shift'))
+          const matrix = new DOMMatrixReadOnly(style.transform)
+          if (!matrix.is2D || matrix.a !== 1 || matrix.b !== 0 || matrix.c !== 0 || matrix.d !== 1 ||
+            Math.abs(matrix.e - shift) > .001 || matrix.f !== 0) throw new Error(`Unexpected parallax: ${style.transform}`)
+          return shift
+        }))
+      }
+    } finally { el.style.removeProperty('scroll-snap-type') }
+    return samples
+  })
+  assert.ok(shifts.flat().every(x => Math.abs(x) <= 8))
+  assert.deepEqual(shifts[0], [0, -8, -8])
+  assert.deepEqual(shifts.map(([x]) => x), [0, 2, 4, 6, 4, 8, 8])
+  assert.equal(shifts.at(-2)[1], 0, 'Second card at its snap point')
+  assert.equal(shifts.at(-1)[2], 0, 'Last card at the end of the scroll range')
   // Interrupt assembly. The entire illustration must be visible immediately, not frozen partway.
   await page.emulateMedia({ reducedMotion: 'reduce' })
+  await carousel.evaluate(async el => {
+    el.scrollLeft = 0
+    await new Promise(requestAnimationFrame)
+    await new Promise(requestAnimationFrame)
+  })
   assert.ok(await ornaments.evaluateAll(svgs => svgs.every(svg => !svg.getAnimations({ subtree: true }).length &&
-    [...svg.querySelectorAll('.orn-line, .orn-node, .orn-drift')].every(el => {
+    getComputedStyle(svg).getPropertyValue('--orn-shift') === '0px' &&
+    [...svg.querySelectorAll('.orn-line, .orn-node, .orn-parallax')].every(el => {
       const s = getComputedStyle(el)
       return s.opacity === '1' && s.transform === 'none' && parseFloat(s.strokeDashoffset) === 0
     }))))
-  console.log('Ornaments: 7/5/7% ink, 2s assembly, 18s drift, instantaneous reduced motion: PASS')
+  console.log('Ornaments: 7/5/7% ink, 2s assembly, no infinite animations, ±8px scroll parallax, reduced motion: PASS')
 }
 
 async function assertTheme(page, palette, mode, resolved = mode) {
@@ -1126,6 +1164,6 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { scope } = JSON.parse(await readFile(resolve(web, 'dist/manifest.webmanifest'), 'utf8'))
   const server = await preview({ root: web, configFile: false, base: scope, preview: { host: '127.0.0.1', port: 0, strictPort: true } })
   try {
-    await auditWidgets(`http://127.0.0.1:${server.httpServer.address().port}${scope}`)
+    await auditWidgets(`http://127.0.0.1:${server.httpServer.address().port}${scope}`, { save: !process.argv.includes('--no-save') })
   } finally { await server.close() }
 }

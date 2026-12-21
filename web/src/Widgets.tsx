@@ -28,6 +28,55 @@ function Compass({ count }: { count: number }) {
   </span>
 }
 
+function trackOrnaments(carousel: HTMLElement | null) {
+  if (!carousel || typeof ResizeObserver === 'undefined') return
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const cards = [...carousel.querySelectorAll<HTMLElement>('.widget')].map(el => ({ el, rest: 0, width: 1 }))
+  let frame: number | undefined
+  const schedule = () => {
+    frame ??= requestAnimationFrame(() => {
+      frame = undefined
+      const left = carousel.scrollLeft
+      for (const { el, rest, width } of cards) {
+        const offset = Math.max(-1, Math.min(1, (left - rest) / width))
+        el.style.setProperty('--orn-shift', `${offset * 8}px`)
+      }
+    })
+  }
+  const resize = new ResizeObserver(() => {
+    // Snap starts share the first card's inset. The last one stops at the end of the scroll range.
+    const start = cards[0].el.offsetLeft
+    const end = carousel.scrollWidth - carousel.clientWidth
+    for (const card of cards) {
+      card.rest = Math.min(card.el.offsetLeft - start, end)
+      card.width = Math.max(1, card.el.offsetWidth)
+    }
+    schedule()
+  })
+  const stop = () => {
+    carousel.removeEventListener('scroll', schedule)
+    resize.disconnect()
+    if (frame !== undefined) cancelAnimationFrame(frame)
+    frame = undefined
+  }
+  const syncMotion = () => {
+    if (reduced.matches) {
+      stop()
+      for (const { el } of cards) el.style.setProperty('--orn-shift', '0px')
+    } else {
+      resize.observe(carousel)
+      for (const { el } of cards) resize.observe(el)
+      carousel.addEventListener('scroll', schedule, { passive: true })
+    }
+  }
+  syncMotion()
+  reduced.addEventListener('change', syncMotion)
+  return () => {
+    reduced.removeEventListener('change', syncMotion)
+    stop()
+  }
+}
+
 export function Widgets({ data, slots, lessons, date, week, now, open, details }: {
   data: Schedule; slots: Slot[]; lessons: Slot[]; date: string; week: Week; now: Clock
   open: (panel: Panel) => void; details: (slot: Slot, day: string) => void
@@ -43,7 +92,7 @@ export function Widgets({ data, slots, lessons, date, week, now, open, details }
     ? freeRooms(data, { date: now.date }, thisMinute(now)) : undefined, [now, data])
   const count = rooms && Object.values(rooms).flat().length
   const preview = rooms && Object.entries(rooms).sort((a, b) => b[1].length - a[1].length)[0]
-  return <section className="carousel" aria-label="Сводка">
+  return <section ref={trackOrnaments} className="carousel" aria-label="Сводка">
     <button className={`widget surface primary-widget ${live.kind}`}
       onClick={() => slot ? details(slot, 'date' in live && live.date ? live.date : now.date) : open('week')}>
       <CardOrnament key={ornament} variant={ornament} />

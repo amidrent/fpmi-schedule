@@ -37,7 +37,7 @@ export function subjectOrnament(name?: string | null, department?: string | null
   return subjects.find(([, pattern]) => pattern.test(key))?.[0] ?? 'default'
 }
 
-// Build the static geometry once. The third stroke finishes exactly at the drift handoff.
+// Build the static geometry once. The third stroke finishes at exactly two seconds.
 const beats = [[1.4, 0], [1.15, .3], [1.25, .75], [.95, .12], [1.35, .5], [1.1, .65], [1.3, .4]]
 const timing = (duration: number, delay: number) => ({ '--d': `${duration}s`, '--dl': `${delay}s` } as CSSProperties)
 function traceProps(i: number) {
@@ -274,6 +274,6 @@ const artwork = {
 export function CardOrnament({ variant }: { variant: keyof typeof artwork }) {
   return <svg className="card-ornament" data-ornament={variant} viewBox="0 0 304 263" preserveAspectRatio="xMaxYMin slice"
     aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round">
-    <g className="orn-drift">{artwork[variant]}</g>
+    <g className="orn-parallax">{artwork[variant]}</g>
   </svg>
 }

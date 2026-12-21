@@ -120,6 +120,60 @@ it('remounts only the changed artwork on a department switch, never on a clock t
   }
 })
 
+it('batches scrolls, remeasures on resize and stops on reduced motion or unmount', () => {
+  const media = Object.assign(new EventTarget(), { matches: false })
+  vi.stubGlobal('matchMedia', () => media)
+  let resize!: () => void
+  const disconnect = vi.fn()
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resize = callback }
+    observe() {}
+    disconnect = disconnect
+  })
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  try {
+    flushSync(() => root.render(widgets('2026-12-21T08:20')))
+    const carousel = container.querySelector<HTMLElement>('.carousel')!
+    const card = container.querySelector<HTMLElement>('.widget')!
+    let width = 300
+    Object.defineProperty(card, 'offsetWidth', { get: () => width })
+    const scroll = (left: number) => {
+      carousel.scrollLeft = left
+      carousel.dispatchEvent(new Event('scroll'))
+    }
+    resize()
+    scroll(75); scroll(150)
+    expect(vi.getTimerCount()).toBe(1)
+    vi.advanceTimersToNextFrame()
+    expect(card.style.getPropertyValue('--orn-shift')).toBe('4px')
+    expect(vi.getTimerCount()).toBe(0)
+    width = 240
+    resize()
+    vi.advanceTimersToNextFrame()
+    expect(card.style.getPropertyValue('--orn-shift')).toBe('5px')
+    scroll(200)
+    media.matches = true
+    media.dispatchEvent(new Event('change'))
+    scroll(100)
+    expect(card.style.getPropertyValue('--orn-shift')).toBe('0px')
+    expect(vi.getTimerCount()).toBe(0)
+    media.matches = false
+    media.dispatchEvent(new Event('change'))
+    scroll(150)
+    expect(vi.getTimerCount()).toBe(1)
+    flushSync(() => root.render(null))
+    expect(disconnect).toHaveBeenCalledTimes(2)
+    scroll(100)
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    root.unmount()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
+
 // jsdom has no SVG path parser. Check the explicit commands used by the drawings, including generated paths.
 function checkPath(d: string) {
   const arity: Record<string, number> = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, A: 7, Z: 0 }
@@ -174,22 +228,36 @@ it('renders 30 distinct decorative drawings with valid geometry and staggered tw
   }
 })
 
-it('disables drift and reveals complete strokes and nodes under reduced motion', () => {
-  const sheet = new CSSStyleSheet()
-  sheet.replaceSync(readFileSync('src/dashboard.css', 'utf8'))
-  const reduced = [...sheet.cssRules].find(rule => rule instanceof CSSMediaRule && rule.conditionText === '(prefers-reduced-motion: reduce)') as CSSMediaRule
+const sheet = new CSSStyleSheet()
+sheet.replaceSync(readFileSync('src/dashboard.css', 'utf8'))
+const rules = [...sheet.cssRules]
+
+it('keeps the finite trace and pop animations without an ornament drift loop', () => {
+  const names = rules.filter(rule => rule instanceof CSSKeyframesRule).map(rule => rule.name)
+  expect(names).not.toContain('orn-drift')
+  for (const [selector, name] of [['.orn-line', 'orn-trace'], ['.orn-node', 'orn-pop']]) {
+    const rule = rules.find(rule => rule instanceof CSSStyleRule && rule.selectorText === selector) as CSSStyleRule
+    expect(names).toContain(name)
+    expect(rule.style.animation).toContain(name)
+    expect(rule.style.animation).not.toContain('infinite')
+  }
+})
+
+it('disables parallax and reveals complete strokes and nodes under reduced motion', () => {
+  const reduced = rules.find(rule => rule instanceof CSSMediaRule && rule.conditionText === '(prefers-reduced-motion: reduce)') as CSSMediaRule
   // jsdom does not evaluate media queries. Apply the matching rules to the rendered SVG explicitly.
   const style = document.createElement('style')
-  style.textContent = [...reduced.cssRules].map(rule => rule.cssText).join('\n')
+  style.textContent = [...rules, ...reduced.cssRules].map(rule => rule.cssText).join('\n')
   const container = document.createElement('div')
+  container.style.setProperty('--orn-shift', '8px')
   container.innerHTML = renderToStaticMarkup(createElement(CardOrnament, { variant: 'analysis' }))
   document.body.append(style, container)
   try {
-    for (const selector of ['.orn-drift', '.orn-line', '.orn-node']) {
+    for (const selector of ['.orn-parallax', '.orn-line', '.orn-node']) {
       const computed = getComputedStyle(container.querySelector(selector)!)
       expect(computed.animation).toBe('none')
       expect(computed.transform).toBe('none')
-      if (selector !== '.orn-drift') {
+      if (selector !== '.orn-parallax') {
         expect(computed.opacity).toBe('1')
         expect(parseFloat(computed.strokeDashoffset)).toBe(0)
       }
