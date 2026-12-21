@@ -4,7 +4,15 @@ import { applyTheme, readAppearance } from './lib/themes'
 import { installNativeLinks, isCapacitor, startTelegram } from './lib/native'
 import './style.css'
 
-const root = createRoot(document.getElementById('root')!)
+const container = document.getElementById('root')!
+const root = createRoot(container, isCapacitor() ? {
+  // Never acknowledge a render failure or navigate to the remote site. The
+  // native watchdog owns recovery, even if the renderer stops responding.
+  onUncaughtError() {
+    container.setAttribute('role', 'alert')
+    container.textContent = 'Не удалось открыть локальное расписание.'
+  },
+} : undefined)
 if (isCapacitor()) {
   installNativeLinks()
   // Timetable applies the verified native appearance before its first paint.

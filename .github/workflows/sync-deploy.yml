@@ -66,6 +66,10 @@ jobs:
           npm run typecheck
           npm test
           npm run build
+      # Never run branch code or put OTA in Workbox. A missing branch is OK;
+      # corrupt or unavailable publication must leave the deployed site intact.
+      - name: Include only the verified ota-public pair after precaching
+        run: node scripts/ota/cli.mjs public web/dist/ota
       - name: Persist the new diff baseline
         if: steps.sync.outputs.changed == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |

@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from 'node:fs'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import standalone from 'ajv/dist/standalone/index.js'
@@ -38,7 +39,7 @@ function browserPwa(base: string) {
   return VitePWA({
     strategies: 'injectManifest', srcDir: 'src', filename: 'sw.ts',
     registerType: 'autoUpdate', injectRegister: 'script-defer',
-    injectManifest: shellManifest,
+    injectManifest: { ...shellManifest, globIgnores: [...shellManifest.globIgnores, 'ota/**'] },
     manifest: {
       name: 'Расписание ФПМИ БГУ', short_name: 'ФПМИ', lang: 'ru', display: 'standalone',
       theme_color: '#EFEFF2', background_color: '#EFEFF2', start_url: base, scope: base,
@@ -47,17 +48,34 @@ function browserPwa(base: string) {
   })
 }
 
-function packagedApp(dataBases: readonly string[], links: string[]): Plugin {
+function bundleVersion(serial?: string) {
+  if (!/^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){2}$/.test(version)) throw new Error('Invalid APK version')
+  const code = version.split('.').reduce((n, part) => n * 1000 + Number(part), 0)
+  if (!code || (serial !== undefined && !/^[1-9]\d{0,2}$/.test(serial))) throw new Error('Invalid bundle allocation')
+  return code * 1000 + Number(serial ?? 0)
+}
+
+function packagedApp(endpoints: ReturnType<typeof validateEndpoints>, links: string[], build: number): Plugin {
   const policy = [
     "default-src 'none'", "base-uri 'none'", "form-action 'none'", "script-src 'self'", "worker-src 'none'",
-    "style-src 'self' 'unsafe-inline'", "font-src 'self'", "img-src 'self' data:",
-    `connect-src 'self' ${dataBases.map(base => `${base}data/`).join(' ')}`,
+    "style-src 'self' 'unsafe-inline'", "font-src 'self'", "img-src 'self'", "frame-src 'none'", "object-src 'none'",
+    `connect-src 'self' ${endpoints.dataBases.map(base => `${base}data/`).join(' ')}`,
   ].join('; ')
   return {
     name: 'fpmi-apk',
     transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: policy }, injectTo: 'head-prepend' }],
     generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'native-links.json', source: JSON.stringify(links) })
+      this.emitFile({ type: 'asset', fileName: 'bundle-meta.json',
+        source: JSON.stringify({ bundleVersion: build, minNativeVersion: version }) })
+      if (build % 1000 === 0) {
+        this.emitFile({ type: 'asset', fileName: 'native-links.json', source: JSON.stringify(links) })
+        this.emitFile({ type: 'asset', fileName: 'native-endpoints.json', source: JSON.stringify(endpoints) })
+      } else {
+        // OTA has no seed or native policy. Include only the static shell, not public/**.
+        for (const fileName of ['icon-192.png', 'icon-512.png', 'mark.svg', ...readdirSync('public/fonts').map(f => `fonts/${f}`)]) {
+          this.emitFile({ type: 'asset', fileName, source: readFileSync(`public/${fileName}`) })
+        }
+      }
     },
   }
 }
@@ -66,6 +84,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), ['VITE_', 'FPMI_ENDPOINTS_JSON'])
   const apk = env.VITE_BUILD_TARGET === 'capacitor'
   const native = apk || env.VITE_BUILD_TARGET === 'tauri'
+  const build = bundleVersion(apk ? process.env.FPMI_OTA_SERIAL : undefined)
   const base = native ? '/' : webBasePath(env.VITE_BASE_PATH)
   const input = env.FPMI_ENDPOINTS_JSON
   const endpoints = validateEndpoints(input === undefined ? defaults : JSON.parse(input))
@@ -76,13 +95,13 @@ export default defineConfig(({ mode }) => {
   const links = [...Object.values(session.sources), 'https://www.openstreetmap.org/copyright', endpoints.releasesUrl]
   return {
     base,
-    build: apk ? { target: `chrome${capacitor.android!.minWebViewVersion}` } : {},
+    build: apk ? { target: `chrome${capacitor.android!.minWebViewVersion}`, copyPublicDir: build % 1000 === 0 } : {},
     define: {
       __APP_VERSION__: JSON.stringify(version), __FPMI_ENDPOINTS__: JSON.stringify(endpoints),
-      __FPMI_EXTERNAL_LINKS__: JSON.stringify(links),
+      __FPMI_EXTERNAL_LINKS__: JSON.stringify(links), __FPMI_BUNDLE_VERSION__: build,
       // themes.ts also uses the Telegram helper. Never probe that host in the APK.
       ...(apk && { 'window.Telegram': 'undefined' }),
     },
-    plugins: [validators, react(), tailwindcss(), !native && browserPwa(base), apk && packagedApp(endpoints.dataBases, links)],
+    plugins: [validators, react(), tailwindcss(), !native && browserPwa(base), apk && packagedApp(endpoints, links, build)],
   }
 })

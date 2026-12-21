@@ -131,6 +131,10 @@ def check_assets(files):
     for plugin in ('CapacitorHttp', 'CapacitorCookies'):
         require(config['plugins'][plugin]['disabled'] is True, f'Unexpected plugin: {plugin}')
     public = {name[7:]: contents for name, contents in files.items() if name.startswith('public/')}
+    version = candidate_version()
+    meta = json.loads(public.get('bundle-meta.json', b'null'))
+    require(meta == {'bundleVersion': version_code(version) * 1000, 'minNativeVersion': version}
+            and type(meta['bundleVersion']) is int, 'Missing or incorrect embedded bundle metadata')
     sources = ['icon-192.png', 'icon-512.png', 'mark.svg', 'fonts/onest.css', 'fonts/OFL.txt']
     sources += [f'data/{name}.json' for name in ('version', 'schedule', 'diff')]
     sources += [f'fonts/onest-{subset}.woff2' for subset in ('cyrillic', 'cyrillic-ext', 'latin', 'latin-ext')]

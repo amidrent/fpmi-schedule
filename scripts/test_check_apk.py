@@ -183,6 +183,8 @@ def assets():
             'plugins': {'CapacitorHttp': {'disabled': True}, 'CapacitorCookies': {'disabled': True}},
         }).encode(),
         'public/native-links.json': json.dumps(links + ['https://www.openstreetmap.org/copyright', release_url]).encode(),
+        'public/bundle-meta.json': json.dumps({'bundleVersion': gate.version_code(gate.candidate_version()) * 1000,
+                                               'minNativeVersion': gate.candidate_version()}).encode(),
         'public/index.html': b'<meta http-equiv="Content-Security-Policy"><script src="/assets/index-a.js"></script>',
         'public/assets/index-a.js': b'export {}', 'public/assets/CampusMap-b.js': b'export {}',
     })
@@ -205,7 +207,10 @@ class PackagedAssetTests(unittest.TestCase):
 
     def test_rejects_missing_stale_or_web_only_assets(self):
         valid = assets()
-        for name in ['data/version.json', 'data/schedule.json', 'data/diff.json', 'fonts/onest.css', 'fonts/OFL.txt',
+        for meta in [b'{}', b'{"bundleVersion":1000001,"minNativeVersion":"0.1.0"}']:
+            with self.assertRaises(ValueError):
+                gate.check_assets({**valid, 'public/bundle-meta.json': meta})
+        for name in ['bundle-meta.json', 'data/version.json', 'data/schedule.json', 'data/diff.json', 'fonts/onest.css', 'fonts/OFL.txt',
                      'fonts/onest-cyrillic.woff2', 'assets/CampusMap-b.js', 'assets/index-a.js', 'icon-512.png', 'mark.svg']:
             broken = valid.copy()
             del broken['public/' + name]

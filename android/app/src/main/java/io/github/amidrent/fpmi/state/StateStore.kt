@@ -50,7 +50,13 @@ internal class StateStore(filesDir: File, private val embedded: () -> JsonObject
     /** Offline fallback for a reader without a WebView. This does not authorize scheduling. */
     fun readOrSeed(): NativeStateSnapshot = synchronized(lock) { current() ?: StateVerifier.initial(embedded()) }
 
-    fun commit(expectedRevision: Long, state: String): Long = synchronized(lock) {
+    fun commit(expectedRevision: Long, state: String): Long {
+        val next = synchronized(lock) { write(expectedRevision, state) } ?: return expectedRevision
+        StateObservers.onStateCommitted(next)
+        return next.revision
+    }
+
+    private fun write(expectedRevision: Long, state: String): NativeStateSnapshot? {
         require(expectedRevision in 0 until MAX_SAFE_INTEGER)
         val old = current()
         if ((old?.revision ?: 0L) != expectedRevision) throw RevisionConflict()
@@ -61,32 +67,43 @@ internal class StateStore(filesDir: File, private val embedded: () -> JsonObject
             StateVerifier.initial(embedded()).also { require(data == it.document) }
         } else {
             SnapshotVerifier.requireFresh(data.obj("snapshot"), old.document.obj("snapshot"))
-            if (data == old.document + ("revision" to (expectedRevision + 1))) return@synchronized old.revision
+            if (data == old.document + ("revision" to (expectedRevision + 1))) return null
             StateVerifier.verify(data)
         }
         val encoded = next.encode()
         if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Cannot create state directory")
-        if (old != null) {
+        val backup = old?.let {
             document(previous) // Refuse to destroy a newer schema in either generation.
-            replace(previous, old.encode())
+            prepare(previous, it.encode())
         }
-        replace(primary, encoded)
-        StateObservers.onStateCommitted(next)
-        next.revision
+        try {
+            val temp = prepare(primary, encoded)
+            if (!temp.renameTo(primary)) {
+                temp.delete()
+                throw IOException("Cannot replace state")
+            }
+            // Only rotate after the commit point. If the final rename fails,
+            // keep the older backup; never report the durable primary as unsaved.
+            backup?.renameTo(previous)
+        } finally {
+            backup?.delete()
+        }
+        return next
     }
 
     // Same-directory rename on Android/Linux is atomic. Only these two final
     // names are ever read; an orphan .tmp after process death is never promoted.
-    private fun replace(destination: File, text: String) {
+    private fun prepare(destination: File, text: String): File {
         val temp = File(directory, destination.name + ".tmp")
         try {
             FileOutputStream(temp).use { stream ->
                 stream.write(text.toByteArray())
                 stream.fd.sync()
             }
-            if (!temp.renameTo(destination)) throw IOException("Cannot replace state")
-        } finally {
+            return temp
+        } catch (error: IOException) {
             if (temp.isFile) temp.delete()
+            throw error
         }
     }
 }

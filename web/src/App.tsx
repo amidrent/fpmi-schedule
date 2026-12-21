@@ -64,6 +64,10 @@ function Timetable({ snapshot, native, stale, updated, appUpdate, onDialogChange
   snapshot: Snapshot; native: ReturnType<typeof useSchedule>['native']; stale: boolean; updated: boolean; acknowledge: () => void; telegram: boolean
   appUpdate: ReturnType<typeof useAppUpdate>; onDialogChange: (open: boolean) => void
 }) {
+  // Only this component owns a verified snapshot and a mounted dashboard or
+  // picker. Startup, repair screens and an unmounted hydration cannot confirm.
+  const mounted = native?.mounted
+  useEffect(() => { mounted?.() }, [mounted])
   const data = snapshot.schedule, config = data.semesterConfig
   const [browser, setBrowser] = useState(() => native?.preferences ?? browserPreferences())
   const { appearance, density, profiles, homeKey: home, active } = native?.preferences ?? browser

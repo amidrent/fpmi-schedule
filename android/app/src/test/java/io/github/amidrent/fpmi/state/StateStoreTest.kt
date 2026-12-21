@@ -73,6 +73,18 @@ class StateStoreTest {
         assertEquals(listOf(1L, 2L), observed)
     }
 
+    @Test fun observerCanWaitForAReaderOnAnotherThread() {
+        val pool = Executors.newSingleThreadExecutor()
+        var revision: Long? = null
+        cleanup.add(StateObservers.subscribe {
+            revision = pool.submit<Long?> { store.read()?.revision }.get(5, TimeUnit.SECONDS)
+        })
+        try {
+            commit(0, initial)
+            assertEquals(1L, revision)
+        } finally { pool.shutdownNow() }
+    }
+
     @Test fun competingWritersShareOneCasEvenWithSeparateReaders() {
         commit(0, initial)
         val start = CountDownLatch(1)
@@ -126,6 +138,8 @@ class StateStoreTest {
     @Test fun interruptedTempAndFailedWritesPreserveTheLastCommittedGeneration() {
         commit(0, initial); commit(1, selected)
         val original = primary.readBytes()
+        val distinct = backup.readBytes()
+        assertFalse(original.contentEquals(distinct))
         // Crash after fsync but before rename. No temp file has authority.
         val temp = File(directory, "native-state.json.tmp")
         temp.writeText(StrictJson.encode(enabled + ("revision" to 3L)))
@@ -139,6 +153,7 @@ class StateStoreTest {
             assertTrue(blocked.mkdir())
             assertThrows(IOException::class.java) { commit(2, enabled) }
             assertTrue(original.contentEquals(primary.readBytes()))
+            assertTrue(distinct.contentEquals(backup.readBytes()))
             assertEquals(listOf(1L, 2L), observed)
             assertTrue(blocked.delete())
         }

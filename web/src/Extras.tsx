@@ -20,6 +20,7 @@ export function AboutSheet({ data, url, close, replay, update }: {
     idle: '', checking: 'Проверяем…', 'up-to-date': 'Последняя версия',
     available: update.apk ? `Версия ${update.apk.version}` : 'Готово, обновить',
     offline: 'Нет интернета', error: 'Не удалось проверить',
+    staged: 'Готово — применится при следующем запуске', 'needs-apk': 'Нужен новый APK',
   }[update.status]
   async function share() {
     try {
@@ -36,10 +37,15 @@ export function AboutSheet({ data, url, close, replay, update }: {
     <p>{numberLabel(data.slots.length, 'занятие', 'занятия', 'занятий')} за {data.semesterConfig.year} учебный год</p>
     <p className="note">Обновлено {new Date(data.generatedAt).toLocaleString('ru-RU', { timeZone: 'Europe/Minsk', dateStyle: 'long', timeStyle: 'short' })}</p>
     <span role="status" className="sr-only">{message || version}</span>
-    {isCapacitor() ? <a className="row" href={endpoints().releasesUrl} target="_blank" rel="noopener noreferrer">
-      <span className="row-label">Версии приложения<small>APK {update.version}, веб-версия {update.version}</small></span>
-      <ExternalLink size={18} />
-    </a> : update.apk ? <a className="row" href={update.apk.apkUrl} target="_blank" rel="noreferrer">
+    {isCapacitor() ? <>
+      {update.boot && <p className="note">APK {update.boot.versionName} ({update.boot.versionCode})<br />Веб-версия {update.boot.bundleVersion}</p>}
+      <Row icon={RefreshCw} trailing={null} click={update.checkNow}>
+        Проверить обновления<small>{message}</small>
+      </Row>
+      {update.status === 'needs-apk' && <a className="row" href={endpoints().releasesUrl} target="_blank" rel="noopener noreferrer">
+        <span className="row-label">Открыть страницу выпусков</span><ExternalLink size={18} />
+      </a>}
+    </> : update.apk ? <a className="row" href={update.apk.apkUrl} target="_blank" rel="noreferrer">
       <span className="icon-well"><RefreshCw size={20} /></span>
       <span className="row-label">Скачать обновление<small>{message}</small></span>
       <span className="row-value">Сейчас {update.version}</span><ExternalLink size={17} />

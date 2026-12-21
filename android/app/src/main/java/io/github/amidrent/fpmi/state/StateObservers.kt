@@ -2,7 +2,7 @@ package io.github.amidrent.fpmi.state
 
 import java.util.concurrent.CopyOnWriteArraySet
 
-/** Callbacks run synchronously on the writer, after rename. Only enqueue work here. */
+/** Callbacks run synchronously on the writer, after rename and outside StateStore's lock. */
 internal object StateObservers {
     private val listeners = CopyOnWriteArraySet<(NativeStateSnapshot) -> Unit>()
 

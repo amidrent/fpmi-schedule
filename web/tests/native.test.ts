@@ -10,7 +10,7 @@ import type { Snapshot } from '../src/lib/model'
 import { initialNativeState, nextNativeState, type NativeState } from '../src/lib/nativeState'
 import { NativeSession } from '../src/lib/syncStore'
 import { endpoints } from '../src/lib/endpoints'
-import { approvedLink, backHandler, checkApkUpdate, haptic, installNativeLinks, nativeAdapter, shareBaseUrl, startTelegram } from '../src/lib/native'
+import { approvedLink, backHandler, checkApkUpdate, confirmLocalBoot, haptic, installNativeLinks, nativeAdapter, shareBaseUrl, startTelegram } from '../src/lib/native'
 import fixture from './fixtures/native/snapshot.json'
 
 const seed = {
@@ -20,6 +20,9 @@ const runtime = () => ({
   isNativePlatform: vi.fn(() => true), getPlatform: vi.fn(() => 'android'),
   isPluginAvailable: vi.fn(() => true), Plugins: { FpmiBridge: {
     readEmbeddedSnapshot: vi.fn(async () => seed), openExternal: vi.fn(),
+    confirmBoot: vi.fn(async (_input: { bundleVersion: number }) => {}),
+    bootInfo: vi.fn(async () => ({ versionName: '0.1.0', versionCode: 1000, bundleVersion: 1000007 })),
+    checkOta: vi.fn(async () => ({ status: 'current' })),
     readState: vi.fn(async (): Promise<{ state: string | null }> => ({ state: null })),
     commitState: vi.fn(async ({ expectedRevision }: { expectedRevision: number; state: string }) => ({ revision: expectedRevision + 1 })),
   } },
@@ -49,6 +52,7 @@ describe('Capacitor state bridge', () => {
     if (host === 'pwa') vi.stubGlobal('matchMedia', () => ({ matches: true }))
     await expect(NativeSession.hydrate()).rejects.toThrow()
     expect(nativeAdapter().commitState).toBeUndefined()
+    expect(nativeAdapter().checkOta).toBeUndefined()
     expect(cap.isNativePlatform).not.toHaveBeenCalled()
     expect(cap.Plugins.FpmiBridge.readState).not.toHaveBeenCalled()
     expect(cap.Plugins.FpmiBridge.commitState).not.toHaveBeenCalled()
@@ -90,7 +94,12 @@ describe('Capacitor state bridge', () => {
     const get = vi.spyOn(Storage.prototype, 'getItem'), set = vi.spyOn(Storage.prototype, 'setItem')
     const container = document.body.appendChild(document.createElement('div'))
     const root = createRoot(container)
-    let pickerAtCommit: string | null | undefined
+    let pickerAtCommit: string | null | undefined, pickerAtConfirm: string | null | undefined
+    let confirm!: () => void
+    bridge.confirmBoot.mockImplementationOnce(async () => {
+      pickerAtConfirm = container.querySelector('dialog[open]')?.getAttribute('aria-label')
+      await new Promise<void>(resolve => { confirm = resolve })
+    })
     bridge.commitState.mockImplementationOnce(async () => {
       pickerAtCommit = container.querySelector('dialog[open]')?.getAttribute('aria-label')
       return { revision: 1 }
@@ -101,6 +110,10 @@ describe('Capacitor state bridge', () => {
       const waitForWrites = (count: number) => act(async () => {
         await vi.waitFor(() => expect(bridge.commitState).toHaveBeenCalledTimes(count), { timeout: 4000 })
       })
+      expect(bridge.confirmBoot).toHaveBeenCalledExactlyOnceWith({ bundleVersion: 1000000 })
+      expect(pickerAtConfirm).toBe('Выберите профиль')
+      expect(bridge.commitState).not.toHaveBeenCalled()
+      await act(async () => confirm())
       await waitForWrites(1)
       expect(pickerAtCommit).toBe('Выберите профиль')
       const first = bridge.commitState.mock.calls[0][0]
@@ -145,11 +158,13 @@ describe('Capacitor state bridge', () => {
       expect(bridge.readState).toHaveBeenCalledOnce()
       expect(container.querySelector('.dashboard')).toBeNull()
       expect(bridge.readEmbeddedSnapshot).not.toHaveBeenCalled()
+      expect(bridge.confirmBoot).not.toHaveBeenCalled()
       expect(bridge.commitState).not.toHaveBeenCalled()
       await act(async () => {
         release({ state: JSON.stringify(saved) })
         await vi.waitFor(() => expect(frame).toHaveBeenCalledOnce(), { timeout: 4000 })
       })
+      expect(bridge.confirmBoot).toHaveBeenCalledTimes(1)
       expect(document.documentElement.dataset.palette).toBe('stone')
       expect(container.querySelector('[data-density="compact"]')).not.toBeNull()
       expect(container.querySelector('.profile-bar')!.textContent).toContain('1 курс, 2')
@@ -248,7 +263,7 @@ describe('platform boundary', () => {
     expect(adapter.host).toBe(host)
     expect(cap.isPluginAvailable).toHaveBeenCalledWith('FpmiBridge')
     expect(cap.Plugins.FpmiBridge.readEmbeddedSnapshot).not.toHaveBeenCalled()
-    expect(adapter.checkOta).toBeUndefined()
+    expect(typeof adapter.checkOta).toBe(host === 'android' ? 'function' : 'undefined')
     expect(fetch).not.toHaveBeenCalled()
     return expect(adapter.readEmbeddedSnapshot!()).resolves.toEqual(fixture)
   })
@@ -268,6 +283,21 @@ describe('platform boundary', () => {
     vi.stubGlobal('Capacitor', { ...cap, Plugins: {} })
     expect(nativeAdapter).toThrow()
     expect(fetch).not.toHaveBeenCalled()
+  })
+  it('never echoes bootInfo and rejects invalid native version and status responses', async () => {
+    vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')
+    const cap = runtime(), plugin = cap.Plugins.FpmiBridge
+    vi.stubGlobal('Capacitor', cap)
+    const adapter = nativeAdapter()
+    expect((await adapter.bootInfo!()).bundleVersion).toBe(1000007)
+    await confirmLocalBoot()
+    expect(plugin.confirmBoot).toHaveBeenCalledExactlyOnceWith({ bundleVersion: 1000000 })
+    plugin.bootInfo.mockResolvedValueOnce({ versionName: '0.1.0', versionCode: 1000, bundleVersion: 1001000 })
+    await expect(adapter.bootInfo!()).rejects.toThrow()
+    plugin.checkOta.mockResolvedValueOnce({ status: 'ready' })
+    await expect(adapter.checkOta!()).rejects.toThrow()
+    vi.stubGlobal('Capacitor', { ...cap, Plugins: { FpmiBridge: { readEmbeddedSnapshot: plugin.readEmbeddedSnapshot } } })
+    await expect(confirmLocalBoot()).rejects.toThrow()
   })
   it('rejects corrupt, duplicate-key and oversized packaged JSON without a network fallback', async () => {
     vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')

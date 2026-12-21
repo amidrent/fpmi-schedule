@@ -1,0 +1,97 @@
+name: Verify Android web bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      serial:
+        description: 'New OTA serial for this APK (1..999, never reuse)'
+        type: string
+        required: true
+  pull_request:
+    paths:
+      - 'web/**'
+      - 'scripts/ota/**'
+      - 'config/endpoints.json'
+      - '.github/workflows/ota-bundle.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ota-bundle-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.23.5'
+      - name: Test the packager, verifier and web application
+        run: |
+          node --test scripts/ota/*.test.mjs
+          cd web
+          npm ci
+          npm run typecheck
+          npm test
+      - name: Build and inspect the native-only shell
+        env:
+          VITE_BUILD_TARGET: capacitor
+          FPMI_OTA_SERIAL: ${{ inputs.serial || '1' }}
+        run: |
+          npm --prefix web run build
+          node scripts/ota/cli.mjs pack "$RUNNER_TEMP/unsigned"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-ota-verification
+          path: ${{ runner.temp }}/unsigned/bundle-*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  # Fresh, protected runner. No npm install, parser, PR checkout or deploy grant.
+  sign:
+    needs: build
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'amidrent/fpmi-schedule' &&
+      github.ref == 'refs/heads/main' && github.ref_protected
+    environment: ota-signing
+    runs-on: ubuntu-24.04
+    env:
+      FPMI_OTA_SERIAL: ${{ inputs.serial }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.23.5'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: unsigned-ota-verification
+          path: ${{ runner.temp }}/candidate
+      - name: Require provisioned trust and a serial above the verified publication
+        env:
+          HAS_KEY: ${{ secrets.OTA_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          test "$HAS_KEY" = true || { echo '::error::OTA signing is not provisioned'; exit 1; }
+          node scripts/ota/cli.mjs preflight "$RUNNER_TEMP/candidate"
+      - name: Sign the canonical manifest
+        env:
+          OTA_SIGNING_PRIVATE_KEY: ${{ secrets.OTA_SIGNING_PRIVATE_KEY }}
+        run: node scripts/ota/cli.mjs sign "$RUNNER_TEMP/candidate"
+      - name: Independently verify with the APK public key, without the secret
+        run: node scripts/ota/cli.mjs verify "$RUNNER_TEMP/candidate"
+      # Owner-approved promotion to ota-public and a Pages dispatch are separate.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: verified-ota-pair
+          path: |
+            ${{ runner.temp }}/candidate/bundle-*.zip
+            ${{ runner.temp }}/candidate/ota-manifest.json
+          if-no-files-found: error
+          retention-days: 14

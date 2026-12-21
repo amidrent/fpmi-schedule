@@ -6,14 +6,17 @@ import * as telegram from './telegram'
 export type Host = 'web' | 'pwa' | 'telegram' | 'android' | 'ios'
 export type Access = 'unsupported' | 'prompt' | 'granted' | 'denied' | 'blocked'
 export type LaunchTarget = { view: 'today' }
+export type BootInfo = { versionName: string; versionCode: number; bundleVersion: number }
+export type OtaStatus = 'current' | 'staged' | 'needs-apk' | 'offline' | 'error'
+declare const __FPMI_BUNDLE_VERSION__: number
 export interface NativeAdapter {
   host: Host
   readState?(): Promise<NativeState | null>
   readEmbeddedSnapshot?(): Promise<Snapshot>
   commitState?(input: { expectedRevision: number; state: NativeState }): Promise<{ revision: number }>
-  bootInfo?(): Promise<{ versionName: string; versionCode: number; bundleVersion: number }>
+  bootInfo?(): Promise<BootInfo>
   confirmBoot?(input: { bundleVersion: number }): Promise<void>
-  checkOta?(): Promise<'current' | 'staged' | 'needs-apk' | 'offline' | 'error'>
+  checkOta?(): Promise<OtaStatus>
   notificationAccess?(requestPost: boolean): Promise<{ post: Access; exact: Access }>
   reminderStatus?(): Promise<{ nextAt: string | null; reason: 'off' | 'blocked' | 'empty' | 'scheduled' }>
   openSystemSettings?(panel: 'notifications' | 'exact'): Promise<void>
@@ -39,6 +42,9 @@ interface CapacitorRuntime {
   getPlatform(): string
   isPluginAvailable(name: string): boolean
   Plugins?: { FpmiBridge?: {
+    bootInfo?(): Promise<BootInfo>
+    confirmBoot?(input: { bundleVersion: number }): Promise<void>
+    checkOta?(): Promise<{ status: OtaStatus }>
     readState?(): Promise<{ state: string | null }>
     commitState?(input: { expectedRevision: number; state: string }): Promise<{ revision: number }>
     readEmbeddedSnapshot(): Promise<Record<keyof Snapshot, string>>
@@ -64,6 +70,20 @@ export function nativeAdapter(): NativeAdapter {
   if (typeof bridge?.readEmbeddedSnapshot !== 'function') throw new Error('Missing native seed reader')
   return {
     host,
+    bootInfo: host === 'android' && typeof bridge.bootInfo === 'function' ? async () => {
+      const info = await bridge.bootInfo!()
+      if (typeof info.versionName !== 'string' || !/^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){2}$/.test(info.versionName)
+        || info.versionCode !== info.versionName.split('.').reduce((code, part) => code * 1000 + Number(part), 0)
+        || info.versionCode <= 0 || !Number.isSafeInteger(info.bundleVersion)
+        || Math.floor(info.bundleVersion / 1000) !== info.versionCode) throw new Error('Invalid native versions')
+      return info
+    } : undefined,
+    confirmBoot: host === 'android' && typeof bridge.confirmBoot === 'function' ? input => bridge.confirmBoot!(input) : undefined,
+    checkOta: host === 'android' && typeof bridge.checkOta === 'function' ? async () => {
+      const { status } = await bridge.checkOta!()
+      if (!['current', 'staged', 'needs-apk', 'offline', 'error'].includes(status)) throw new Error('Invalid OTA status')
+      return status
+    } : undefined,
     // The plugin transports the document as bounded text: JSONObject would
     // otherwise lose duplicate keys before Kotlin could validate them.
     readState: typeof bridge.readState === 'function' ? async () => {
@@ -93,6 +113,14 @@ export function nativeAdapter(): NativeAdapter {
     } : undefined,
     saveCalendar: typeof bridge.saveCalendar === 'function' ? ics => bridge.saveCalendar!({ ics }) : undefined,
   }
+}
+
+// Use the running chunk's build constant, never a value echoed from bootInfo.
+export async function confirmLocalBoot() {
+  const { host, confirmBoot } = nativeAdapter()
+  if (host !== 'android') return
+  if (!confirmBoot) throw new Error('Missing native boot confirmation')
+  await confirmBoot({ bundleVersion: __FPMI_BUNDLE_VERSION__ })
 }
 
 // Also covers links inside the lazy map and session sheets. Use the original

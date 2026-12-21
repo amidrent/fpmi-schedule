@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Snapshot } from './lib/model'
-import { checkApkUpdate, isCapacitor, isTauri, type ApkUpdate } from './lib/native'
+import { checkApkUpdate, confirmLocalBoot, isCapacitor, isTauri, nativeAdapter, type ApkUpdate, type BootInfo } from './lib/native'
 import { checkUpdate, NativeSession, readSnapshot } from './lib/syncStore'
 
 export { checkApkUpdate }
@@ -8,21 +8,38 @@ declare const __APP_VERSION__: string
 
 export function useSchedule() {
   const [snapshot, setSnapshot] = useState<Snapshot>()
-  const [native, setNative] = useState<NativeSession['view']>()
+  const [native, setNative] = useState<NativeSession['view'] & { mounted: () => void }>()
   const [failed, setFailed] = useState(false)
   const [updated, setUpdated] = useState(false)
   useEffect(() => {
     let current: Snapshot | undefined, busy = false, disposed = false
     let frame: number | undefined, session: NativeSession | undefined
+    let confirming = false, confirmed = false
+    function mounted() {
+      if (disposed || !session || confirming) return
+      confirming = true
+      void confirmLocalBoot().then(() => {
+        if (disposed || !session) return
+        confirmed = true
+        void session.retry()
+        if (frame === undefined) void refresh()
+      }).catch(() => {
+        if (disposed) return
+        if (session) session.onChange = undefined
+        setNative(undefined)
+        setSnapshot(undefined)
+        setFailed(true)
+      })
+    }
     function publish(next: Snapshot) {
       if (disposed) return
       if (current && current.version.contentHash !== next.version.contentHash) setUpdated(true)
       current = next
-      if (session) setNative(session.view)
+      if (session) setNative({ ...session.view, mounted })
       setSnapshot(next)
     }
     async function refresh() {
-      if (disposed || busy || frame !== undefined) return
+      if (disposed || busy || frame !== undefined || (session && !confirmed)) return
       busy = true
       try {
         if (!current && isCapacitor()) {
@@ -65,16 +82,12 @@ export function useSchedule() {
       document.removeEventListener('visibilitychange', visible)
     }
   }, [])
-  // Stable per hydrated session, not per preference change. In particular an
-  // IO failure must not start a persistence loop or delay first local paint.
-  const startWriter = native?.retry
-  useEffect(() => { void startWriter?.() }, [startWriter])
   return { snapshot, native, failed, updated, acknowledge: () => setUpdated(false) }
 }
 
 const reloadPage = () => location.reload()
 const reloadKey = 'fpmi-sw-reloaded'
-type CheckStatus = 'idle' | 'checking' | 'up-to-date' | 'offline' | 'error'
+type CheckStatus = 'idle' | 'checking' | 'up-to-date' | 'offline' | 'error' | 'staged' | 'needs-apk'
 
 function isSafeToReload(hasDialog: boolean) {
   const active = document.activeElement as HTMLElement | null
@@ -88,9 +101,8 @@ async function updateRegistration() {
   return reg
 }
 
-async function findUpdate(signal: AbortSignal): Promise<'ready' | ApkUpdate | undefined> {
+async function findBrowserUpdate(signal: AbortSignal): Promise<'ready' | ApkUpdate | undefined> {
   if (isTauri()) return checkApkUpdate(true)
-  if (isCapacitor()) throw new Error('Native updates unavailable')
   const reg = await updateRegistration()
   if (signal.aborted || !reg) return
   if (reg.waiting) return 'ready'
@@ -111,6 +123,15 @@ async function findUpdate(signal: AbortSignal): Promise<'ready' | ApkUpdate | un
 export function useAppUpdate(hasDialog: boolean, reload = reloadPage) {
   const [update, setUpdate] = useState<'ready' | 'reloading' | ApkUpdate>()
   const [checkStatus, setCheckStatus] = useState<CheckStatus>('idle')
+  const [boot, setBoot] = useState<BootInfo>()
+  useEffect(() => {
+    if (!isCapacitor()) return
+    let disposed = false
+    void Promise.resolve().then(() => nativeAdapter().bootInfo?.()).then(info => {
+      if (!disposed && info) setBoot(info)
+    }).catch(() => { /* The startup recovery screen owns binding failures. */ })
+    return () => { disposed = true }
+  }, [])
   const checking = useRef<AbortController | null>(null)
   const hasDialogRef = useRef(hasDialog)
   const pendingReload = useRef(false)
@@ -144,10 +165,18 @@ export function useAppUpdate(hasDialog: boolean, reload = reloadPage) {
     setCheckStatus('checking')
     const request = new AbortController()
     checking.current = request
+    if (isCapacitor()) {
+      try {
+        const result = await nativeAdapter().checkOta?.()
+        if (!request.signal.aborted) setCheckStatus(result === 'current' ? 'up-to-date' : result ?? 'error')
+      } catch { if (!request.signal.aborted) setCheckStatus('error') }
+      finally { checking.current = null }
+      return // No registration, reload or browser timeout on a native ZIP transfer.
+    }
     // Browsers don't expose a cancellation signal for getRegistration() or update().
     const timer = window.setTimeout(() => request.abort(), 10_000)
     try {
-      const found = await Promise.race([findUpdate(request.signal), new Promise<never>((_, reject) => {
+      const found = await Promise.race([findBrowserUpdate(request.signal), new Promise<never>((_, reject) => {
         request.signal.onabort = reject
       })])
       if (found) setUpdate(current => current ?? found)
@@ -195,7 +224,7 @@ export function useAppUpdate(hasDialog: boolean, reload = reloadPage) {
   }, [tryAutoReload])
 
   return {
-    version: __APP_VERSION__, status: update ? 'available' as const : checkStatus,
+    version: __APP_VERSION__, boot, status: update ? 'available' as const : checkStatus,
     ready: typeof update === 'string', deferred: update === 'ready',
     apk: typeof update === 'object' ? update : undefined, checkNow, applyUpdate,
   }

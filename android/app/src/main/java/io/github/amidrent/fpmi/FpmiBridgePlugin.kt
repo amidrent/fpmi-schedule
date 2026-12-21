@@ -40,6 +40,45 @@ class FpmiBridgePlugin : Plugin() {
     }
     private fun embedded() = seed.mapValues { StrictJson.parse(it.value) }
     private val store by lazy { StateStore(context.filesDir, ::embedded) }
+    private val owner get() = activity as MainActivity
+    private val boot get() = checkNotNull(owner.session)
+
+    @PluginMethod
+    fun bootInfo(call: PluginCall) = stateCall(call) {
+        require(call.data.length() == 0)
+        val session = boot
+        JSObject().apply {
+            put("versionName", session.embedded.minNativeVersion)
+            put("versionCode", session.embedded.floor / 1000L)
+            put("bundleVersion", session.meta.bundleVersion)
+        }
+    }
+
+    @PluginMethod
+    fun confirmBoot(call: PluginCall) = stateCall(call) {
+        require(call.data.length() == 1)
+        val version = when (val raw = call.data.opt("bundleVersion")) {
+            is Int -> raw.toLong()
+            is Long -> raw
+            else -> throw IllegalArgumentException("Expected an integer bundle version")
+        }
+        val session = boot
+        session.confirm(version)
+        owner.confirmed(session)
+        JSObject()
+    }
+
+    @PluginMethod
+    fun checkOta(call: PluginCall) {
+        val session = owner.session
+        if (call.data.length() != 0 || session == null || !session.canWrite()) {
+            call.reject("Unconfirmed boot")
+            return
+        }
+        owner.checkUpdates(session, manual = true) { status ->
+            if (owner.session === session && session.canWrite()) call.resolve(JSObject().put("status", status))
+        }
+    }
 
     @PluginMethod
     fun readEmbeddedSnapshot(call: PluginCall) {
@@ -47,6 +86,7 @@ class FpmiBridgePlugin : Plugin() {
             try {
                 require(call.data.length() == 0)
                 SnapshotVerifier.verify(embedded())
+                boot.snapshotVerified()
                 // Keep the original spellings for the independent JS decoder.
                 call.resolve(JSObject().apply { seed.forEach { (name, text) -> put(name, text) } })
             } catch (_: Exception) {
@@ -74,13 +114,16 @@ class FpmiBridgePlugin : Plugin() {
     @PluginMethod
     fun readState(call: PluginCall) = stateCall(call) {
         require(call.data.length() == 0)
-        JSObject().put("state", store.read()?.encode() ?: JSONObject.NULL)
+        val state = store.read()
+        if (state != null) boot.snapshotVerified()
+        JSObject().put("state", state?.encode() ?: JSONObject.NULL)
     }
 
     @PluginMethod
     fun commitState(call: PluginCall) = stateCall(call) {
         // JSONObject uses Integer for small numbers, Long for larger revisions.
         // State itself is transported as text so JSONObject cannot discard duplicate keys.
+        check(boot.canWrite())
         require(call.data.length() == 2)
         val expected = when (val number = call.data.opt("expectedRevision")) {
             is Int -> number.toLong()

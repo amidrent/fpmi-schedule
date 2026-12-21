@@ -43,6 +43,10 @@ android {
         // java.time (Minsk civil days and instants) on API 24 and 25.
         coreLibraryDesugaringEnabled = true
     }
+    // Only the public Node interoperability fixture, never part of the application APK.
+    sourceSets.androidTest.assets.srcDir rootProject.file('../scripts/ota/fixtures')
+    // Only BC's lightweight RFC 8032 API, never the JCA provider or its service graph.
+    packaging.resources.excludes += 'META-INF/services/java.security.Provider'
     buildTypes {
         release {
             minifyEnabled = true
@@ -55,6 +59,7 @@ kotlin { jvmToolchain(21) }
 
 dependencies {
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.87' // Bouncy Castle Licence, Java 8+, no JNI
     implementation project(':capacitor-android')
     implementation project(':capacitor-cordova-android-plugins')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"

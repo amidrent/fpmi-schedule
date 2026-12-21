@@ -96,7 +96,7 @@ describe('native boot and refresh isolation', () => {
     }))
     vi.stubGlobal('Capacitor', {
       isNativePlatform: () => true, getPlatform: () => 'android', isPluginAvailable: () => true,
-      Plugins: { FpmiBridge: { readEmbeddedSnapshot } },
+      Plugins: { FpmiBridge: { readEmbeddedSnapshot, confirmBoot: vi.fn() } },
     })
     const fetch = vi.fn(async () => Response.json(fixture.version)), open = vi.fn()
     vi.stubGlobal('fetch', fetch)
@@ -107,6 +107,7 @@ describe('native boot and refresh isolation', () => {
     await act(async () => { await vi.waitFor(() => expect(frame).toHaveBeenCalledOnce()) })
     expect(schedule.snapshot).toEqual(fixture)
     expect(readEmbeddedSnapshot).toHaveBeenCalledOnce()
+    await act(async () => schedule.native!.mounted())
     visible(); window.dispatchEvent(new Event('online'))
     expect(fetch).not.toHaveBeenCalled()
     await act(async () => { frame.mock.calls[0][0](0) })
@@ -121,9 +122,10 @@ describe('native boot and refresh isolation', () => {
     const readEmbeddedSnapshot = vi.fn(async () => Object.fromEntries(
       ['version', 'schedule', 'diff'].map(name => [name, readFileSync(`public/data/${name}.json`, 'utf8')]),
     ))
+    const confirmBoot = vi.fn()
     vi.stubGlobal('Capacitor', {
       isNativePlatform: () => true, getPlatform: () => 'android', isPluginAvailable: () => true,
-      Plugins: { FpmiBridge: { readEmbeddedSnapshot } },
+      Plugins: { FpmiBridge: { readEmbeddedSnapshot, confirmBoot } },
     })
     const fetch = vi.fn(), open = vi.fn(), frame = vi.fn((_handler: FrameRequestCallback) => 1)
     vi.stubGlobal('fetch', fetch)
@@ -131,6 +133,9 @@ describe('native boot and refresh isolation', () => {
     vi.stubGlobal('requestAnimationFrame', frame)
     await act(async () => { root.render(<ScheduleHarness />) })
     await act(async () => { await vi.waitFor(() => expect(frame).toHaveBeenCalledOnce(), { timeout: 4_000 }) })
+    expect(confirmBoot).not.toHaveBeenCalled()
+    await act(async () => schedule.native!.mounted())
+    expect(confirmBoot).toHaveBeenCalledExactlyOnceWith({ bundleVersion: 1000000 })
     await act(async () => { frame.mock.calls[0][0](0) })
     expect(schedule.snapshot).toEqual(snapshot)
     expect(schedule.failed).toBe(true)
@@ -165,6 +170,27 @@ describe('native boot and refresh isolation', () => {
     expect(reload).not.toHaveBeenCalled()
     expect(sw.getRegistration).not.toHaveBeenCalled()
     expect(fetch).not.toHaveBeenCalled()
+  })
+  it('shows native APK and web versions, real OTA status and only an explicit release link', async () => {
+    vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')
+    const checkOta = vi.fn(), bootInfo = vi.fn(async () => ({ versionName: '0.1.0', versionCode: 1000, bundleVersion: 1000008 }))
+    vi.stubGlobal('Capacitor', {
+      isNativePlatform: () => true, getPlatform: () => 'android', isPluginAvailable: () => true,
+      Plugins: { FpmiBridge: { readEmbeddedSnapshot: vi.fn(), bootInfo, checkOta } },
+    })
+    await act(async () => render(true, true))
+    expect(document.body.textContent).toContain('APK 0.1.0 (1000)')
+    expect(document.body.textContent).toContain('Веб-версия 1000008')
+    expect(checkOta).not.toHaveBeenCalled()
+    for (const [result, label] of [['current', 'Последняя версия'], ['offline', 'Нет интернета'], ['error', 'Не удалось проверить'],
+      ['staged', 'Готово — применится при следующем запуске'], ['needs-apk', 'Нужен новый APK']]) {
+      checkOta.mockResolvedValueOnce({ status: result })
+      await tap()
+      expect(status()).toBe(label)
+      expect(!!document.querySelector('a[href="https://github.com/amidrent/fpmi-schedule/releases/"]')).toBe(result === 'needs-apk')
+    }
+    expect(reload).not.toHaveBeenCalled()
+    expect(sw.getRegistration).not.toHaveBeenCalled()
   })
   it('coalesces web refreshes, keeps confirmed data on failure and acknowledges a new publication', async () => {
     const current = fixture as Snapshot
