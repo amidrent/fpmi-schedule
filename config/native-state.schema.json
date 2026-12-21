@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["schemaVersion", "revision", "timeZone", "snapshot", "active", "profiles", "homeKey", "density", "tourDone", "appearance", "notifications", "selection"],
+  "if": {"properties": {"active": {"type": "null"}}},
+  "then": {"properties": {
+    "selection": {"type": "array", "maxItems": 0},
+    "notifications": {"type": "object", "properties": {"enabled": {"const": false}}}
+  }},
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+    "timeZone": {"const": "Europe/Minsk"},
+    "snapshot": {"$ref": "#/$defs/snapshot"},
+    "active": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/filters"}]},
+    "profiles": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false, "required": ["name", "filters"],
+      "properties": {"name": {"type": "string"}, "filters": {"$ref": "#/$defs/filters"}}
+    }},
+    "homeKey": {"type": "string"}, "density": {"enum": ["standard", "compact"]}, "tourDone": {"type": "boolean"},
+    "appearance": {
+      "type": "object", "additionalProperties": false, "required": ["palette", "mode"],
+      "properties": {"palette": {"enum": ["graphite", "onyx", "stone", "twilight"]}, "mode": {"enum": ["system", "light", "dark"]}}
+    },
+    "notifications": {
+      "type": "object", "additionalProperties": false, "required": ["enabled", "leadMinutes"],
+      "properties": {"enabled": {"type": "boolean"}, "leadMinutes": {"enum": [5, 10, 15]}}
+    },
+    "selection": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false, "required": ["id", "title", "room"],
+      "properties": {"id": {"$ref": "#/$defs/id"}, "title": {"type": "string"}, "room": {"type": "string"}}
+    }}
+  },
+  "$defs": {
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "nullableText": {"type": ["string", "null"]},
+    "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "id": {"type": "string", "pattern": "^[0-9a-f]{12}(#([2-9]|[1-9][0-9]+))?$"},
+    "date": {"type": "string", "format": "date"},
+    "stamp": {"type": "string", "format": "date-time", "pattern": "Z$"},
+    "clock": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"},
+    "maybeClock": {"anyOf": [{"$ref": "#/$defs/clock"}, {"type": "null"}]},
+    "kind": {"enum": ["lecture", "practice", "lab", "ksr", "other"]},
+    "course": {"type": "integer", "minimum": 1, "maximum": 4},
+    "filters": {
+      "type": "object", "additionalProperties": false, "required": ["c", "s", "g", "sg", "d", "t", "a", "k", "b", "r", "p", "q"],
+      "properties": {
+        "c": {"$ref": "#/$defs/strings"}, "s": {"$ref": "#/$defs/strings"}, "g": {"$ref": "#/$defs/strings"},
+        "sg": {"$ref": "#/$defs/strings"}, "d": {"$ref": "#/$defs/strings"}, "t": {"$ref": "#/$defs/strings"},
+        "a": {"$ref": "#/$defs/strings"}, "k": {"type": "array", "items": {"$ref": "#/$defs/kind"}},
+        "b": {"$ref": "#/$defs/strings"}, "r": {"$ref": "#/$defs/strings"},
+        "p": {"enum": ["all", "odd", "even"]}, "q": {"type": "string"}
+      }
+    },
+    "snapshot": {
+      "type": "object", "additionalProperties": false, "required": ["version", "schedule", "diff"],
+      "properties": {"version": {"$ref": "#/$defs/version"}, "schedule": {"$ref": "#/$defs/schedule"}, "diff": {"$ref": "#/$defs/diff"}}
+    },
+    "version": {
+      "type": "object", "additionalProperties": false, "required": ["schemaVersion", "generatedAt", "contentHash", "slotCount", "diffCount"],
+      "properties": {
+        "schemaVersion": {"const": 1}, "generatedAt": {"$ref": "#/$defs/stamp"}, "contentHash": {"$ref": "#/$defs/hash"},
+        "slotCount": {"type": "integer", "minimum": 1}, "diffCount": {"type": "integer", "minimum": 0}
+      }
+    },
+    "semester": {
+      "type": "object", "additionalProperties": false, "required": ["year", "term", "semesterStart", "semesterEnd", "evenWeekStart", "folderUrl"],
+      "properties": {
+        "year": {"type": "string"}, "term": {"enum": ["autumn", "spring"]},
+        "semesterStart": {"$ref": "#/$defs/date"}, "semesterEnd": {"$ref": "#/$defs/date"}, "evenWeekStart": {"$ref": "#/$defs/date"},
+        "folderUrl": {"type": "string", "format": "uri"}, "bookIds": {"type": "object", "additionalProperties": {"type": "string"}}
+      }
+    },
+    "facets": {
+      "type": "object", "additionalProperties": false,
+      "required": ["courses", "groups", "subgroups", "streams", "departments", "teachers", "disciplines", "kinds", "buildings", "rooms"],
+      "properties": {
+        "courses": {"type": "array", "items": {"$ref": "#/$defs/course"}}, "groups": {"$ref": "#/$defs/strings"},
+        "subgroups": {"$ref": "#/$defs/strings"}, "streams": {"$ref": "#/$defs/strings"}, "departments": {"$ref": "#/$defs/strings"},
+        "teachers": {"$ref": "#/$defs/strings"}, "disciplines": {"$ref": "#/$defs/strings"},
+        "kinds": {"type": "array", "items": {"$ref": "#/$defs/kind"}}, "buildings": {"$ref": "#/$defs/strings"}, "rooms": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "schedule": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schemaVersion", "generatedAt", "contentHash", "semesterConfig", "slots", "books", "syncWarnings", "facets", "bells"],
+      "properties": {
+        "schemaVersion": {"const": 1}, "generatedAt": {"$ref": "#/$defs/stamp"}, "contentHash": {"$ref": "#/$defs/hash"},
+        "semesterConfig": {"$ref": "#/$defs/semester"}, "slots": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/slot"}},
+        "books": {"type": "array", "minItems": 4, "maxItems": 4, "items": {
+          "type": "object", "additionalProperties": false, "required": ["id", "name", "course", "semester"],
+          "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "course": {"$ref": "#/$defs/course"}, "semester": {"type": "integer", "minimum": 1, "maximum": 8}}
+        }},
+        "syncWarnings": {"$ref": "#/$defs/strings"}, "facets": {"$ref": "#/$defs/facets"},
+        "bells": {"type": "array", "minItems": 8, "maxItems": 8, "items": {
+          "type": "object", "additionalProperties": false, "required": ["pair", "start", "end"],
+          "properties": {"pair": {"type": "integer", "minimum": 1, "maximum": 8}, "start": {"$ref": "#/$defs/clock"}, "end": {"$ref": "#/$defs/clock"}}
+        }}
+      }
+    },
+    "slot": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "course", "weekday", "discipline", "kind", "phase", "phaseInferred", "ambiguities", "groupKeys", "groups", "teachers", "roomRaw", "building", "roomNumber", "rooms", "bounds", "explicitDates", "start", "end", "altTime"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "course": {"$ref": "#/$defs/course"}, "weekday": {"type": "integer", "minimum": 1, "maximum": 7},
+        "discipline": {"type": "string"}, "kind": {"$ref": "#/$defs/kind"}, "phase": {"enum": ["every", "even", "odd", "conflict"]},
+        "phaseInferred": {"type": "boolean"}, "ambiguities": {"$ref": "#/$defs/strings"}, "groupKeys": {"$ref": "#/$defs/strings"},
+        "groups": {"type": "array", "minItems": 1, "items": {
+          "type": "object", "additionalProperties": false, "required": ["group", "subgroup", "stream"],
+          "properties": {"group": {"type": "string"}, "subgroup": {"$ref": "#/$defs/nullableText"}, "stream": {"$ref": "#/$defs/nullableText"}, "department": {"type": "string"}}
+        }},
+        "teachers": {"$ref": "#/$defs/strings"}, "roomRaw": {"$ref": "#/$defs/nullableText"}, "building": {"type": "string"},
+        "roomNumber": {"$ref": "#/$defs/nullableText"}, "rooms": {"$ref": "#/$defs/strings"},
+        "bounds": {
+          "type": "object", "additionalProperties": false, "required": ["from", "to"],
+          "properties": {"from": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/date"}]}, "to": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/date"}]}}
+        },
+        "explicitDates": {"type": "array", "items": {"$ref": "#/$defs/date"}},
+        "start": {"$ref": "#/$defs/maybeClock"}, "end": {"$ref": "#/$defs/maybeClock"},
+        "altTime": {"anyOf": [{"type": "null"}, {
+          "type": "object", "additionalProperties": false, "required": ["start", "end"],
+          "properties": {"start": {"$ref": "#/$defs/maybeClock"}, "end": {"$ref": "#/$defs/maybeClock"}}
+        }]}
+      }
+    },
+    "diff": {
+      "type": "object", "additionalProperties": false, "required": ["generatedAt", "previousHash", "currentHash", "added", "removed", "changed"],
+      "properties": {
+        "generatedAt": {"$ref": "#/$defs/stamp"}, "previousHash": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/hash"}]}, "currentHash": {"$ref": "#/$defs/hash"},
+        "added": {"type": "array", "items": {"$ref": "#/$defs/slot"}}, "removed": {"type": "array", "items": {"$ref": "#/$defs/slot"}},
+        "changed": {"type": "array", "items": {
+          "type": "object", "additionalProperties": false, "required": ["id", "before", "after", "fields"],
+          "properties": {
+            "id": {"$ref": "#/$defs/id"}, "before": {"$ref": "#/$defs/slot"}, "after": {"$ref": "#/$defs/slot"},
+            "fields": {"type": "array", "uniqueItems": true, "minItems": 1, "items": {"enum": ["start", "end", "altTime", "roomRaw", "building", "teachers"]}}
+          }
+        }}
+      }
+    }
+  }
+}

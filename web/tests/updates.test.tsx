@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
+import { webcrypto } from 'node:crypto'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { version } from '../package.json'
+import { App } from '../src/App'
 import { AboutSheet } from '../src/Extras'
-import { useAppUpdate } from '../src/useSchedule'
+import type { Snapshot } from '../src/lib/model'
+import * as store from '../src/lib/syncStore'
+import { useAppUpdate, useSchedule } from '../src/useSchedule'
+import fixture from './fixtures/native/snapshot.json'
 import { data } from './data'
 
 const reloadKey = 'fpmi-sw-reloaded'
@@ -61,6 +66,76 @@ afterEach(() => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   sessionStorage.clear()
+})
+
+describe('native boot and refresh isolation', () => {
+  let schedule: ReturnType<typeof useSchedule>
+  function ScheduleHarness() {
+    schedule = useSchedule()
+    return null
+  }
+  it('shows local recovery instead of requesting the network when the binding is absent', async () => {
+    vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')
+    const fetch = vi.fn(), open = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    vi.stubGlobal('indexedDB', { open })
+    await act(async () => { root.render(<App />) })
+    expect(status()).toContain('локальное расписание')
+    expect(status()).not.toContain('интернет')
+    expect(fetch).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    expect(sw.getRegistration).not.toHaveBeenCalled()
+  })
+  it('renders the verified seed before refresh and never uses browser storage', async () => {
+    vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')
+    vi.stubGlobal('crypto', webcrypto)
+    const readEmbeddedSnapshot = vi.fn(async () => fixture)
+    vi.stubGlobal('Capacitor', {
+      isNativePlatform: () => true, getPlatform: () => 'android', isPluginAvailable: () => true,
+      Plugins: { FpmiBridge: { readEmbeddedSnapshot } },
+    })
+    const fetch = vi.fn(async () => Response.json(fixture.version)), open = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    vi.stubGlobal('indexedDB', { open })
+    const frame = vi.fn((_handler: FrameRequestCallback) => 1)
+    vi.stubGlobal('requestAnimationFrame', frame)
+    await act(async () => { root.render(<ScheduleHarness />) })
+    await act(async () => { await vi.waitFor(() => expect(frame).toHaveBeenCalledOnce()) })
+    expect(schedule.snapshot).toEqual(fixture)
+    expect(readEmbeddedSnapshot).toHaveBeenCalledOnce()
+    expect(fetch).not.toHaveBeenCalled()
+    await act(async () => { frame.mock.calls[0][0](0) })
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(open).not.toHaveBeenCalled()
+    expect(schedule.failed).toBe(false)
+  })
+  it('does not treat a missing native updater as SW success, including on controller change', async () => {
+    vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    render(); controllerChange(); visible(); await check()
+    expect(update.status).toBe('error')
+    expect(reload).not.toHaveBeenCalled()
+    expect(sw.getRegistration).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+  it('coalesces web refreshes, keeps confirmed data on failure and acknowledges a new publication', async () => {
+    const current = fixture as Snapshot
+    vi.spyOn(store, 'readSnapshot').mockResolvedValue(current)
+    let finish!: (next: Snapshot) => void
+    const refresh = vi.spyOn(store, 'checkUpdate').mockRejectedValueOnce(new Error('offline'))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    await act(async () => { root.render(<ScheduleHarness />) })
+    expect(schedule).toMatchObject({ snapshot: current, failed: true, updated: false })
+    visible(); visible()
+    window.dispatchEvent(new Event('online'))
+    expect(refresh).toHaveBeenCalledTimes(2)
+    const next = { ...current, version: { ...current.version, contentHash: 'a'.repeat(64) } }
+    await act(async () => finish(next))
+    expect(schedule).toMatchObject({ snapshot: next, failed: false, updated: true })
+    act(schedule.acknowledge)
+    expect(schedule.updated).toBe(false)
+  })
 })
 
 describe('safe service worker activation', () => {

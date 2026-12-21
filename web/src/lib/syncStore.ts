@@ -1,4 +1,9 @@
-import type { Diff, Schedule, Snapshot, Version } from './model'
+import { dataRoots, requestPolicy } from './endpoints'
+import type { Snapshot } from './model'
+import { isCapacitor } from './native'
+import { byteLimits, freshness, parseStrictJson, verifySnapshot, verifyVersion } from './nativeState'
+
+export { contentHash, verifySnapshot } from './nativeState'
 
 const dbName = 'fpmi-offline-v1'
 const store = 'confirmed'
@@ -16,84 +21,126 @@ function openStore(): Promise<IDBDatabase> {
 export async function readSnapshot(): Promise<Snapshot | undefined> {
   const db = await openStore()
   try {
-    return await new Promise<Snapshot | undefined>((resolve, reject) => {
+    const saved = await new Promise<unknown>((resolve, reject) => {
       const req = db.transaction(store).objectStore(store).get('latest')
       req.onsuccess = () => resolve(req.result)
       req.onerror = () => reject(req.error)
     })
+    return saved === undefined ? undefined : verifySnapshot(saved)
   } finally { db.close() }
 }
 async function commit(snapshot: Snapshot) {
   const db = await openStore()
   try {
-    await new Promise<void>((resolve, reject) => {
+    return await new Promise<Snapshot | undefined>((resolve, reject) => {
       const tx = db.transaction(store, 'readwrite')
-      tx.oncomplete = () => resolve()
+      let competing: Snapshot | undefined
+      tx.oncomplete = () => resolve(competing)
       tx.onabort = () => reject(tx.error)
-      tx.objectStore(store).put(snapshot, 'latest')
+      const records = tx.objectStore(store)
+      const latest = records.get('latest')
+      latest.onsuccess = () => {
+        // Another tab may have committed since our read. Compare inside the
+        // transaction, then verify a competing record outside it (async hash).
+        let marker
+        if (latest.result) {
+          try { marker = verifyVersion(latest.result.version) } catch { /* replace a broken marker */ }
+        }
+        if (marker && marker.contentHash !== snapshot.version.contentHash) {
+          try {
+            if (freshness(snapshot.version, marker) === 'stale') competing = latest.result
+          } catch { competing = latest.result }
+        }
+        if (!competing) records.put(snapshot, 'latest')
+      }
     })
   } finally { db.close() }
 }
 
-/** Match json.dumps(sort_keys=True, separators=(',', ':')) including ensure_ascii. */
-export async function contentHash({ semesterConfig, books, slots }: Schedule) {
-  const canonical = JSON.stringify({ semesterConfig, books, slots }, (_, value) => {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return value
-    return Object.fromEntries(Object.keys(value).sort().map(k => [k, value[k]]))
-  }).replace(/[\x7f-\uffff]/g, ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical))
-  return [...new Uint8Array(digest)].map(n => n.toString(16).padStart(2, '0')).join('')
-}
+// Only transport errors and older markers permit trying another mirror. Never
+// hide a bad document, split publication or digest mismatch with a fallback.
+class Retryable extends Error {}
+function transportFailure(): never { throw new Retryable('Schedule network error') }
 
-export function remoteDataUrl() {
-  const base = import.meta.env.VITE_DATA_BASE_URL
-  return base ? `${base.replace(/\/+$/, '')}/data/` : undefined
-}
-
-async function download(base: string, current?: Snapshot, signal?: AbortSignal): Promise<Snapshot> {
-  async function get<T>(path: string): Promise<T> {
-    const response = await fetch(base + path, { cache: 'no-store', signal })
-    if (!response.ok) throw new Error(`Schedule HTTP ${response.status}`)
-    return response.json()
+async function get(root: string, file: keyof Snapshot, query: string, signal: AbortSignal) {
+  const response = await fetch(`${root}data/${file}.json?${query}`, { ...requestPolicy, signal }).catch(transportFailure)
+  if (!response.ok) throw new Retryable(`Schedule HTTP ${response.status}`)
+  if (response.redirected || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
+    throw new Error('Invalid schedule response')
   }
-  const version = await get<Version>(`version.json?t=${Date.now()}`)
-  if (current && current.version.contentHash === version.contentHash) return current
-  const key = encodeURIComponent(version.contentHash)
-  const [schedule, diff] = await Promise.all([
-    get<Schedule>(`schedule.json?v=${key}`), get<Diff>(`diff.json?v=${key}`),
-  ])
-  return { version, schedule, diff }
-}
-
-export async function verifySnapshot(snapshot: Snapshot) {
-  const { version, schedule, diff } = snapshot
-  if (version.schemaVersion !== 1 || schedule.schemaVersion !== 1 || !/^[a-f0-9]{64}$/.test(version.contentHash)
-    || version.contentHash !== schedule.contentHash || diff.currentHash !== version.contentHash
-    || schedule.generatedAt !== version.generatedAt || diff.generatedAt !== version.generatedAt
-    || schedule.slots.length !== version.slotCount || !schedule.slots.length || schedule.bells.length !== 8
-    || !schedule.facets || diff.added.length + diff.removed.length + diff.changed.length !== version.diffCount
-    || await contentHash(schedule) !== version.contentHash) throw new Error('Inconsistent schedule snapshot')
-  return snapshot
-}
-export async function checkUpdate(current?: Snapshot): Promise<Snapshot> {
-  const remote = remoteDataUrl()
-  const bundled = `${import.meta.env.BASE_URL}data/`
-  let publication: Snapshot
-  if (remote && (current || navigator.onLine !== false)) {
-    try {
-      publication = await download(remote, current, AbortSignal.timeout(5_000))
-    } catch (error) {
-      // Never downgrade a confirmed snapshot or mix files from two publications.
-      if (current) throw error
-      publication = await download(bundled)
+  const reader = response.body?.getReader()
+  if (!reader) throw new Error('Missing schedule body')
+  const limit = byteLimits[file], chunks: Uint8Array[] = []
+  let size = 0
+  while (true) {
+    const { done, value } = await reader.read().catch(transportFailure)
+    if (done) break
+    size += value.byteLength
+    if (size > limit) {
+      void reader.cancel().catch(() => undefined)
+      throw new Error('JSON byte limit exceeded')
     }
-  } else {
-    publication = await download(bundled, current)
+    chunks.push(value)
   }
-  if (publication === current) return current
-  // Integrity failures are not network failures: reject them on either path.
-  const snapshot = await verifySnapshot(publication)
-  // Private webviews may deny storage. Still render the verified in-memory copy.
-  await commit(snapshot).catch(() => undefined)
-  return snapshot
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength }
+  return parseStrictJson(bytes, limit)
+}
+
+async function download(root: string, signal: AbortSignal, current?: Snapshot): Promise<Snapshot> {
+  const version = verifyVersion(await get(root, 'version', `t=${Date.now()}`, signal))
+  if (current) {
+    const status = freshness(version, current.version)
+    if (status === 'unchanged') return current
+    if (status === 'stale') throw new Retryable('Stale schedule publication')
+  }
+  signal.throwIfAborted()
+  const query = `v=${version.contentHash}`
+  const [schedule, diff] = await Promise.all([get(root, 'schedule', query, signal), get(root, 'diff', query, signal)])
+  return verifySnapshot({ version, schedule, diff })
+}
+
+async function attempt(root: string, current?: Snapshot) {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout>
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Retryable('Schedule timeout')), 5_000)
+  })
+  try {
+    return await Promise.race([download(root, controller.signal, current), deadline])
+  } finally {
+    clearTimeout(timer!)
+    controller.abort() // Also abandon the sibling body on partial failure.
+  }
+}
+
+export async function checkUpdate(current?: Snapshot): Promise<Snapshot> {
+  const bundled = import.meta.env.BASE_URL
+  let roots = dataRoots()
+  // Legacy remote builds can start from a complete local bundle, but only on
+  // cold transport failure. Capacitor's APK seed is read separately at boot.
+  if (!current && !isCapacitor() && !roots.includes(bundled)) {
+    roots = navigator.onLine === false ? [bundled] : [...roots, bundled]
+  }
+  let lastError: Retryable | undefined
+  for (const root of roots) {
+    try {
+      const next = await attempt(root, current)
+      if (next === current) return current
+      // Private webviews may deny storage. Still render the verified in-memory copy.
+      if (!isCapacitor()) {
+        const competing = await commit(next).catch(() => undefined)
+        if (competing) {
+          const saved = await verifySnapshot(competing).catch(() => undefined)
+          if (saved && freshness(next.version, saved.version) === 'stale') return saved
+        }
+      }
+      return next
+    } catch (error) {
+      if (!(error instanceof Retryable)) throw error
+      lastError = error
+    }
+  }
+  throw lastError ?? new Error('No schedule source')
 }

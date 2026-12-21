@@ -1,0 +1,8 @@
+[
+  { "instant": "2026-08-31T20:59:00Z", "date": "2026-08-31", "time": "23:59", "parity": "odd", "week": "all", "ids": [] },
+  { "instant": "2026-08-31T21:00:00Z", "date": "2026-09-01", "time": "00:00", "parity": "odd", "week": "all", "ids": ["7fde56031ce1", "b7555d271557"] },
+  { "instant": "2026-09-01T11:30:00Z", "date": "2026-09-01", "time": "14:30", "parity": "odd", "week": "even", "ids": [] },
+  { "instant": "2026-09-06T21:00:00Z", "date": "2026-09-07", "time": "00:00", "parity": "even", "week": "even", "ids": ["3e08334f0604", "2a8e47945ad7", "9c38e377fb3e", "edba6e63817d"] },
+  { "instant": "2026-09-08T08:00:00Z", "date": "2026-09-08", "time": "11:00", "parity": "even", "week": "all", "ids": ["7fde56031ce1"] },
+  { "instant": "2026-09-14T05:15:00Z", "date": "2026-09-14", "time": "08:15", "parity": "odd", "week": "odd", "ids": ["3e08334f0604", "9c38e377fb3e", "edba6e63817d"] }
+]

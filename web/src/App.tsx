@@ -13,14 +13,12 @@ import { clockFor, handoff, timeModes, type TimeMode } from './lib/agenda'
 import { blank, encode, matches, type Filters, type Profile } from './lib/filters'
 import type { Slot, Snapshot } from './lib/model'
 import { cleanName, filterStats, initialFilters, pin, profileKey, profileLabel, subjectsFor, validProfiles, type Density } from './lib/profiles'
-import { backHandler, haptic } from './lib/telegram'
+import { backHandler, haptic, isCapacitor, isTauri, publicSiteUrl } from './lib/native'
 import { applyTheme, load, readAppearance, save, type Appearance } from './lib/themes'
 import { focusDate, onDay, parity, validDate } from './lib/time'
 import { lessonPeriod, type Target } from './lib/windows'
 import { syncDate, trackViewport } from './ui'
 import { useAppUpdate, useSchedule } from './useSchedule'
-
-const tauri = import.meta.env.VITE_BUILD_TARGET === 'tauri'
 
 function shareUrl(filters: Filters, date: string, base = location.pathname) {
   const url = new URL(base, location.origin)
@@ -48,7 +46,8 @@ export function App({ telegram = false }: { telegram?: boolean }) {
   return <main className="startup" role="status">
     <img src={`${import.meta.env.BASE_URL}mark.svg`} width={56} height={56} alt="" />
     <h1>Расписание ФПМИ</h1>
-    {sync.failed ? <><p>Не удалось проверить расписание.{!tauri && ' Для первой загрузки нужен интернет.'}</p>
+    {sync.failed ? <><p>{isCapacitor() ? 'Не удалось открыть локальное расписание. Попробуйте переустановить приложение.'
+      : `Не удалось проверить расписание.${isTauri() ? '' : ' Для первой загрузки нужен интернет.'}`}</p>
       <button className="primary" onClick={() => location.reload()}>Попробовать снова</button></> : <p>Загружаем расписание…</p>}
   </main>
 }
@@ -184,7 +183,7 @@ function Timetable({ snapshot, stale, updated, appUpdate, onDialogChange, acknow
     {panel === 'calendar' && <ExportSheet {...{ data, slots, filters, close }} />}
     {panel === 'diff' && <DiffSheet {...{ snapshot, filters, close }} />}
     {panel === 'time' && <TimeSheet time={time} change={changeTime} close={close} />}
-    {panel === 'about' && <AboutSheet data={data} update={appUpdate} url={shareUrl(filters, date, tauri ? import.meta.env.VITE_DATA_BASE_URL : undefined).href}
+    {panel === 'about' && <AboutSheet data={data} update={appUpdate} url={shareUrl(filters, date, publicSiteUrl()).href}
       close={close} replay={() => { setSettings(false); setPanel('tour') }} />}
     {panel === 'tour' && <Onboarding close={() => { save('tourDone', true); close() }} />}
     {panel === 'rooms' && <Rooms {...{ data, date, now, preview, close }} />}

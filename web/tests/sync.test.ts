@@ -1,14 +1,21 @@
 import { matchesGlob } from 'node:path'
+import * as endpoints from '../src/lib/endpoints'
+import type { Snapshot } from '../src/lib/model'
+import { byteLimits } from '../src/lib/nativeState'
 import { dataCache, runtimeKey, shellManifest } from '../src/lib/offline'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { checkUpdate, contentHash, verifySnapshot } from '../src/lib/syncStore'
 import { checkApkUpdate } from '../src/useSchedule'
 import { live as data, snapshot } from './data'
+import malformed from './fixtures/native/malformed.json'
+import fixture from './fixtures/native/snapshot.json'
 
 const remote = 'https://amidrent.github.io/fpmi-schedule/'
 const bundled = import.meta.env.BASE_URL
 
 afterEach(() => {
+  vi.restoreAllMocks()
+  vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
 })
@@ -73,6 +80,164 @@ describe('native schedule sync', () => {
   })
 })
 
+const small = fixture as Snapshot
+const mirror = 'https://mirror.example.org/timetable/'
+
+async function nextPublication() {
+  const next = structuredClone(small)
+  next.version.generatedAt = next.schedule.generatedAt = next.diff.generatedAt = '2026-09-02T00:00:00Z'
+  next.schedule.books[0].name = 'Updated'
+  const digest = await contentHash(next.schedule)
+  next.version.contentHash = next.schedule.contentHash = next.diff.currentHash = digest
+  return next
+}
+
+describe('ordered complete-root attempts', () => {
+  beforeEach(() => {
+    vi.spyOn(endpoints, 'dataRoots').mockReturnValue([remote, mirror])
+    vi.stubEnv('VITE_BUILD_TARGET', 'capacitor')
+  })
+
+  it.each(['CORS', 'HTTP', 'stale'])('starts over on the next root after %s', async failure => {
+    const next = await nextPublication(), serve = servePublication(mirror, next)
+    const fetch = vi.fn(async (url: string) => {
+      if (url.startsWith(mirror)) return serve(url)
+      if (failure === 'CORS') throw new TypeError('Failed to fetch')
+      if (failure === 'HTTP') return new Response(null, { status: 503 })
+      return Response.json({ ...next.version, generatedAt: '2026-08-31T23:59:59Z' })
+    })
+    vi.stubGlobal('fetch', fetch)
+    expect(await checkUpdate(small)).toEqual(next)
+    expect(fetch.mock.calls.map(([url]) => url.split('?')[0])).toEqual([
+      `${remote}data/version.json`, `${mirror}data/version.json`, `${mirror}data/schedule.json`, `${mirror}data/diff.json`,
+    ])
+    for (const [url] of fetch.mock.calls.slice(2)) expect(url).toMatch(`?v=${next.version.contentHash}`)
+    expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/version\.json\?t=\d+$/), expect.objectContaining({
+      cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
+    }))
+  })
+
+  it('never assembles two partial mirrors, even when their markers agree', async () => {
+    const next = await nextPublication()
+    const fetch = vi.fn(async (url: string) => {
+      const root = url.startsWith(remote) ? remote : mirror
+      if (url.includes(root === remote ? 'diff.json' : 'schedule.json')) return new Response(null, { status: 404 })
+      return servePublication(root, next)(url)
+    })
+    vi.stubGlobal('fetch', fetch)
+    await expect(checkUpdate(small)).rejects.toThrow('HTTP 404')
+    expect(fetch).toHaveBeenCalledTimes(6)
+  })
+
+  it('gives the marker and both bodies one shared five-second deadline per root', async () => {
+    const next = await nextPublication()
+    vi.useFakeTimers()
+    const signals: AbortSignal[] = []
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      signals.push(init.signal!)
+      if (url.startsWith(mirror)) return Response.json(small.version)
+      if (url.includes('version.json')) {
+        await new Promise(resolve => setTimeout(resolve, 4_000))
+        return Response.json(next.version)
+      }
+      return new Promise<Response>(() => {})
+    })
+    vi.stubGlobal('fetch', fetch)
+    const result = checkUpdate(small)
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(signals[0].aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await result).toBe(small)
+    expect(signals[0].aborted).toBe(true)
+    expect(signals[1]).toBe(signals[0])
+    expect(signals[2]).toBe(signals[0])
+    expect(signals[3]).not.toBe(signals[0])
+    expect(fetch).toHaveBeenCalledTimes(4)
+  })
+
+  it.each(malformed.markers)('rejects $case before loading any bodies', async ({ generatedAt, contentHash, retryMirror }) => {
+    const fetch = vi.fn(async () => Response.json({ ...small.version, generatedAt, contentHash }))
+    vi.stubGlobal('fetch', fetch)
+    await expect(checkUpdate(small)).rejects.toThrow()
+    expect(fetch).toHaveBeenCalledTimes(retryMirror ? 2 : 1)
+  })
+
+  it.each(['split', 'digest', 'bells', 'facets'])('does not hide %s corruption behind a healthy mirror', async failure => {
+    const corrupt = structuredClone(small)
+    if (failure === 'split') corrupt.diff.generatedAt = '2026-09-02T00:00:00Z'
+    if (failure === 'digest') corrupt.schedule.books[0].name = 'Wrong'
+    if (failure === 'bells') corrupt.schedule.bells.reverse()
+    if (failure === 'facets') corrupt.schedule.facets.groups.reverse()
+    const fetch = vi.fn((url: string) => url.startsWith(remote) ? servePublication(remote, corrupt)(url) : servePublication(mirror, small)(url))
+    vi.stubGlobal('fetch', fetch)
+    await expect(checkUpdate()).rejects.toThrow('Inconsistent')
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it.each(['version', 'schedule', 'diff'] as const)('caps decoded bytes of %s independently of Content-Length', async file => {
+    const fetch = vi.fn(async (url: string) => {
+      if (!url.includes(`${file}.json`)) return servePublication(remote, small)(url)
+      return new Response(new Uint8Array(byteLimits[file] + 1), { headers: { 'content-type': 'application/json', 'content-length': '1' } })
+    })
+    vi.stubGlobal('fetch', fetch)
+    await expect(checkUpdate()).rejects.toThrow('byte limit')
+    expect(fetch.mock.calls.every(([url]) => url.startsWith(remote))).toBe(true)
+  })
+
+  it('strictly parses even an unchanged marker and never accepts MIME confusion or redirects', async () => {
+    const invalid = [
+      new Response(JSON.stringify(small.version)),
+      new Response(new Uint8Array([255]), { headers: { 'content-type': 'application/json' } }),
+      new Response(`{"slotCount":1,${JSON.stringify(small.version).slice(1)}`, { headers: { 'content-type': 'application/json' } }),
+      Response.json({ ...small.version, extra: true }), Response.json({ ...small.version, schemaVersion: 2 }),
+      Response.json({ ...small.version, slotCount: small.version.slotCount + 1 }),
+      Object.defineProperty(Response.json(small.version), 'redirected', { value: true }),
+    ]
+    for (const response of invalid) {
+      const fetch = vi.fn(async () => response)
+      vi.stubGlobal('fetch', fetch)
+      await expect(checkUpdate(small)).rejects.toThrow()
+      expect(fetch).toHaveBeenCalledOnce()
+    }
+  })
+})
+
+describe('browser publication storage', () => {
+  it('preserves a competing tab’s later record and rejects a concurrent equal-time split', async () => {
+    const other = await nextPublication(), put = vi.fn()
+    // Simulate a second tab writing between the initial read and the readwrite transaction.
+    const lookup = { result: other, onsuccess: vi.fn() }
+    const tx = { oncomplete: vi.fn(), objectStore: () => ({ put, get: () => {
+      queueMicrotask(() => { lookup.onsuccess(); tx.oncomplete() })
+      return lookup
+    } }) }
+    const request = { onsuccess: vi.fn(), result: { transaction: () => tx, close: vi.fn() } }
+    vi.stubGlobal('indexedDB', { open: () => { queueMicrotask(() => request.onsuccess()); return request } })
+    vi.stubGlobal('fetch', servePublication(bundled, small))
+    expect(await checkUpdate()).toEqual(other)
+    other.version.generatedAt = other.schedule.generatedAt = other.diff.generatedAt = small.version.generatedAt
+    await expect(checkUpdate()).rejects.toThrow('Inconsistent')
+    expect(put).not.toHaveBeenCalled()
+  })
+  it('continues in memory when IndexedDB is denied and preserves the last meaningful diff', async () => {
+    const open = vi.fn(() => { throw new Error('denied') })
+    vi.stubGlobal('indexedDB', { open })
+    const source = structuredClone(small)
+    source.diff.previousHash = 'a'.repeat(64)
+    source.diff.added = [source.schedule.slots[0]]
+    source.version.diffCount = 1
+    const fetch = vi.fn(servePublication(bundled, source))
+    vi.stubGlobal('fetch', fetch)
+    const current = await checkUpdate()
+    expect(current).toEqual(source)
+    expect(open).toHaveBeenCalledOnce()
+    expect(await checkUpdate(current)).toBe(current)
+    expect(fetch).toHaveBeenCalledTimes(4)
+    expect(open).toHaveBeenCalledOnce()
+  })
+})
+
 describe('optional APK update', () => {
   const apkUrl = 'https://github.com/amidrent/fpmi-schedule/releases/download/v1.10.0/app.apk'
   const update = { version: '1.10.0', apkUrl }
@@ -126,6 +291,28 @@ describe('publication integrity', () => {
     const corrupt = structuredClone(snapshot)
     corrupt.schedule.slots[2].roomRaw = 'Wrong room'
     await expect(verifySnapshot(corrupt)).rejects.toThrow()
+  })
+  it('checks diff membership, unique change IDs, fields and both slot shapes, not the previous local hash', async () => {
+    const candidate = structuredClone(small)
+    const [after, added, removed] = candidate.schedule.slots
+    candidate.diff.previousHash = 'b'.repeat(64)
+    candidate.diff.changed = [{ id: after.id, before: { ...after, start: '09:00' }, after: structuredClone(after), fields: ['start'] }]
+    candidate.diff.added = [added]
+    candidate.diff.removed = [{ ...removed, id: '123456abcdef' }]
+    candidate.version.diffCount = 3
+    expect(await verifySnapshot(candidate)).toBe(candidate)
+    const broken: ((s: Snapshot) => void)[] = [
+      s => { s.diff.changed[0].id = added.id }, s => { s.diff.changed[0].before.id = added.id },
+      s => { s.diff.changed[0].after.start = '11:00' }, s => { s.diff.changed[0].before.start = '99:99' },
+      s => { s.diff.changed[0].fields = ['start', 'start'] }, s => { s.diff.changed[0].fields = ['end'] },
+      s => { s.diff.removed[0].id = removed.id }, s => { s.diff.added[0] = after },
+      s => { s.version.diffCount++ }, s => { Object.assign(s.diff, { schemaVersion: 1 }) },
+    ]
+    for (const mutate of broken) {
+      const invalid = structuredClone(candidate)
+      mutate(invalid)
+      await expect(verifySnapshot(invalid)).rejects.toThrow()
+    }
   })
   it('keeps the publication marker out of shell precache and uses a bounded NetworkFirst fallback', () => {
     const precached = (path: string) => shellManifest.globPatterns.some(g => matchesGlob(path, g))

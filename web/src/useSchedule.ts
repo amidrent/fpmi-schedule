@@ -1,38 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Snapshot } from './lib/model'
-import { checkUpdate, readSnapshot, remoteDataUrl } from './lib/syncStore'
+import { checkApkUpdate, isCapacitor, isTauri, nativeAdapter, type ApkUpdate } from './lib/native'
+import { checkUpdate, readSnapshot, verifySnapshot } from './lib/syncStore'
 
+export { checkApkUpdate }
 declare const __APP_VERSION__: string
-type ApkUpdate = { version: string; apkUrl: string }
-const releases = 'https://github.com/amidrent/fpmi-schedule/releases/'
-
-// Only stable X.Y.Z releases, with numeric (not lexicographic) precedence.
-function newerRelease(version: string) {
-  const next = version.split('.').map(Number)
-  if (next.length !== 3 || next.join('.') !== version || !next.every(n => Number.isSafeInteger(n) && n >= 0)) return false
-  const installed = __APP_VERSION__.split('.').map(Number)
-  const i = next.findIndex((n, i) => n !== installed[i])
-  return i !== -1 && next[i] > installed[i]
-}
-
-export async function checkApkUpdate(manual = false): Promise<ApkUpdate | undefined> {
-  const base = remoteDataUrl()
-  if (import.meta.env.VITE_BUILD_TARGET !== 'tauri' || !base) return
-  try {
-    const response = await fetch(`${base}app-version.json`, { cache: 'no-store', signal: AbortSignal.timeout(5_000) })
-    if (!response.ok) {
-      if (manual) throw new Error('APK manifest unavailable')
-      return
-    }
-    const { version, apkUrl } = await response.json()
-    if (typeof version !== 'string' || !newerRelease(version)) return
-    if (typeof apkUrl !== 'string' || !apkUrl.startsWith(releases) || !new URL(apkUrl).href.startsWith(releases)) return
-    return { version, apkUrl }
-  } catch (error) {
-    // A missing optional manifest should not interrupt the background check.
-    if (manual) throw error
-  }
-}
 
 export function useSchedule() {
   const [snapshot, setSnapshot] = useState<Snapshot>()
@@ -40,10 +12,20 @@ export function useSchedule() {
   const [updated, setUpdated] = useState(false)
   useEffect(() => {
     let current: Snapshot | undefined, busy = false, disposed = false
+    let frame: number | undefined
     async function refresh() {
       if (disposed || busy) return
       busy = true
       try {
+        if (!current && isCapacitor()) {
+          const { readEmbeddedSnapshot } = nativeAdapter()
+          if (!readEmbeddedSnapshot) throw new Error('Missing native seed reader')
+          current = await verifySnapshot(await readEmbeddedSnapshot())
+          if (disposed) return
+          setSnapshot(current)
+          frame = requestAnimationFrame(() => void refresh())
+          return
+        }
         if (!current) {
           current = await readSnapshot().catch(() => undefined)
           if (disposed) return
@@ -68,6 +50,7 @@ export function useSchedule() {
     document.addEventListener('visibilitychange', visible)
     return () => {
       disposed = true
+      if (frame !== undefined) cancelAnimationFrame(frame)
       clearInterval(timer)
       window.removeEventListener('online', refresh)
       window.removeEventListener('offline', offline)
@@ -94,7 +77,8 @@ async function updateRegistration() {
 }
 
 async function findUpdate(signal: AbortSignal): Promise<'ready' | ApkUpdate | undefined> {
-  if (import.meta.env.VITE_BUILD_TARGET === 'tauri') return checkApkUpdate(true)
+  if (isTauri()) return checkApkUpdate(true)
+  if (isCapacitor()) throw new Error('Native updates unavailable')
   const reg = await updateRegistration()
   if (signal.aborted || !reg) return
   if (reg.waiting) return 'ready'
@@ -165,7 +149,8 @@ export function useAppUpdate(hasDialog: boolean, reload = reloadPage) {
   }
 
   useEffect(() => {
-    if (import.meta.env.VITE_BUILD_TARGET === 'tauri') {
+    if (isCapacitor()) return
+    if (isTauri()) {
       let disposed = false
       void checkApkUpdate().then(apk => { if (!disposed && apk) setUpdate(current => current ?? apk) })
       return () => { disposed = true }

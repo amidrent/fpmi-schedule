@@ -1,0 +1,25 @@
+{
+  "mutations": [
+    { "case": "orphan facet", "path": "schedule.facets.rooms", "value": ["ГК 438", "ГК 999", "ФМО 1008"] },
+    { "case": "missing facet value", "path": "schedule.facets.teachers", "value": ["T1", "T3"] },
+    { "case": "duplicate facet value", "path": "schedule.facets.streams", "value": ["S1", "S1", "S2"] },
+    { "case": "lexical rather than numeric groups", "path": "schedule.facets.groups", "value": ["10", "2"] },
+    { "case": "invalid course", "path": "schedule.facets.courses.0", "value": 0 },
+    { "case": "invalid kind", "path": "schedule.facets.kinds.0", "value": "unknown" },
+    { "case": "out-of-order bells", "path": "schedule.bells.0.pair", "value": 2 },
+    { "case": "empty bell", "path": "schedule.bells.1.start", "value": "11:15" },
+    { "case": "reversed bell", "path": "schedule.bells.1.end", "value": "09:49" },
+    { "case": "overlap", "path": "schedule.bells.1.start", "value": "09:39" },
+    { "case": "duplicate ID", "path": "schedule.slots.1.id", "value": "2a8e47945ad7", "rehash": true },
+    { "case": "split generatedAt", "path": "diff.generatedAt", "value": "2026-09-01T00:00:01Z" },
+    { "case": "altered contentHash", "path": "schedule.contentHash", "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+    { "case": "body changed under matching hashes", "path": "schedule.slots.0.roomRaw", "value": "Changed" },
+    { "case": "invalid civil date", "path": "schedule.slots.0.bounds.from", "value": "2026-02-29", "rehash": true },
+    { "case": "non-Monday parity anchor", "path": "schedule.semesterConfig.evenWeekStart", "value": "2026-09-08", "rehash": true },
+    { "case": "reversed semester", "path": "schedule.semesterConfig.semesterEnd", "value": "2026-08-31", "rehash": true }
+  ],
+  "markers": [
+    { "case": "stale rollback", "retryMirror": true, "generatedAt": "2026-08-31T23:59:59Z", "contentHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
+    { "case": "same instant with another hash", "retryMirror": false, "generatedAt": "2026-09-01T00:00:00.000Z", "contentHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+  ]
+}

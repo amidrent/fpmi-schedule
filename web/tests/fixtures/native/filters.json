@@ -1,0 +1,10 @@
+[
+  { "case": "same group and subgroup, plus whole group", "filters": { "g": ["2"], "sg": ["А"] }, "ids": ["7fde56031ce1", "b7555d271557"] },
+  { "case": "no crossing stream and department between groups", "filters": { "g": ["2"], "s": ["S2"], "d": ["D2"] }, "ids": ["2a8e47945ad7"] },
+  { "case": "course, teacher, kind and week", "filters": { "c": ["1"], "t": ["T2"], "k": ["practice"], "p": "odd" }, "ids": ["b7555d271557"] },
+  { "case": "exact raw subject", "filters": { "a": ["Англ.Яз"] }, "ids": ["2a8e47945ad7"] },
+  { "case": "grouped spellings", "filters": { "a": ["Англ.Яз", "Англ. Яз"] }, "ids": ["2a8e47945ad7", "b7555d271557"] },
+  { "case": "paired secondary room", "filters": { "b": ["ФМО"], "r": ["ФМО 1008"] }, "ids": ["b7555d271557", "edba6e63817d"] },
+  { "case": "no crossing building and room", "filters": { "b": ["ФМО"], "r": ["ГК 438"] }, "ids": [] },
+  { "case": "normalized query", "filters": { "a": [], "q": "е.М ко-сть" }, "ids": ["9c38e377fb3e"] }
+]

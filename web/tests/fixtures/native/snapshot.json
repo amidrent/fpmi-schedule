@@ -1,0 +1,393 @@
+{
+  "schedule": {
+    "semesterConfig": {
+      "year": "2026-2027",
+      "term": "autumn",
+      "semesterStart": "2026-09-01",
+      "semesterEnd": "2026-12-31",
+      "evenWeekStart": "2026-09-07",
+      "folderUrl": "https://drive.google.com/drive/folders/example"
+    },
+    "books": [
+      {
+        "id": "b1",
+        "name": "Книга 1",
+        "course": 1,
+        "semester": 1
+      },
+      {
+        "id": "b2",
+        "name": "Книга 2",
+        "course": 2,
+        "semester": 3
+      },
+      {
+        "id": "b3",
+        "name": "Книга 3",
+        "course": 3,
+        "semester": 5
+      },
+      {
+        "id": "b4",
+        "name": "Книга 4",
+        "course": 4,
+        "semester": 7
+      }
+    ],
+    "slots": [
+      {
+        "course": 1,
+        "weekday": 1,
+        "discipline": "Англ.Яз",
+        "kind": "practice",
+        "phase": "even",
+        "phaseInferred": false,
+        "ambiguities": [],
+        "groupKeys": [
+          "1-2-Б"
+        ],
+        "groups": [
+          {
+            "group": "2",
+            "subgroup": "Б",
+            "stream": "S2",
+            "department": "D2"
+          }
+        ],
+        "teachers": [
+          "T2"
+        ],
+        "roomRaw": "Условная улица, 1",
+        "building": "Другое",
+        "roomNumber": null,
+        "rooms": [],
+        "bounds": {
+          "from": null,
+          "to": null
+        },
+        "explicitDates": [],
+        "start": "10:00",
+        "end": "11:15",
+        "altTime": {
+          "start": "08:15",
+          "end": "09:40"
+        },
+        "id": "2a8e47945ad7"
+      },
+      {
+        "course": 1,
+        "weekday": 1,
+        "discipline": "АГ",
+        "kind": "lecture",
+        "phase": "every",
+        "phaseInferred": false,
+        "ambiguities": [],
+        "groupKeys": [
+          "1-10"
+        ],
+        "groups": [
+          {
+            "group": "10",
+            "subgroup": null,
+            "stream": "S1",
+            "department": "D1"
+          }
+        ],
+        "teachers": [
+          "T2"
+        ],
+        "roomRaw": "ГК 438",
+        "building": "ГК",
+        "roomNumber": "438",
+        "rooms": [
+          "ГК 438"
+        ],
+        "bounds": {
+          "from": null,
+          "to": null
+        },
+        "explicitDates": [],
+        "start": "08:15",
+        "end": "09:40",
+        "altTime": null,
+        "id": "3e08334f0604"
+      },
+      {
+        "course": 1,
+        "weekday": 2,
+        "discipline": "МА",
+        "kind": "lecture",
+        "phase": "every",
+        "phaseInferred": true,
+        "ambiguities": [],
+        "groupKeys": [
+          "1-2"
+        ],
+        "groups": [
+          {
+            "group": "2",
+            "subgroup": null,
+            "stream": "S1",
+            "department": "D1"
+          }
+        ],
+        "teachers": [
+          "T1"
+        ],
+        "roomRaw": "ГК 438",
+        "building": "ГК",
+        "roomNumber": "438",
+        "rooms": [
+          "ГК 438"
+        ],
+        "bounds": {
+          "from": null,
+          "to": null
+        },
+        "explicitDates": [],
+        "start": "14:30",
+        "end": "15:50",
+        "altTime": null,
+        "id": "7fde56031ce1"
+      },
+      {
+        "course": 2,
+        "weekday": 1,
+        "discipline": "Ёмкость",
+        "kind": "lecture",
+        "phase": "every",
+        "phaseInferred": false,
+        "ambiguities": [],
+        "groupKeys": [
+          "2-10"
+        ],
+        "groups": [
+          {
+            "group": "10",
+            "subgroup": null,
+            "stream": null
+          }
+        ],
+        "teachers": [
+          "T1"
+        ],
+        "roomRaw": null,
+        "building": "Другое",
+        "roomNumber": null,
+        "rooms": [],
+        "bounds": {
+          "from": "2026-09-07",
+          "to": "2026-09-14"
+        },
+        "explicitDates": [
+          "2026-09-01",
+          "2026-09-07",
+          "2026-09-14"
+        ],
+        "start": "08:15",
+        "end": "09:40",
+        "altTime": null,
+        "id": "9c38e377fb3e"
+      },
+      {
+        "course": 1,
+        "weekday": 2,
+        "discipline": "Англ. Яз",
+        "kind": "practice",
+        "phase": "odd",
+        "phaseInferred": false,
+        "ambiguities": [],
+        "groupKeys": [
+          "1-2-А"
+        ],
+        "groups": [
+          {
+            "group": "2",
+            "subgroup": "А",
+            "stream": "S1",
+            "department": "D1"
+          }
+        ],
+        "teachers": [
+          "T2"
+        ],
+        "roomRaw": "ФМО 1008",
+        "building": "ФМО",
+        "roomNumber": "1008",
+        "rooms": [
+          "ФМО 1008"
+        ],
+        "bounds": {
+          "from": null,
+          "to": null
+        },
+        "explicitDates": [],
+        "start": "08:15",
+        "end": "09:40",
+        "altTime": {
+          "start": "14:50",
+          "end": null
+        },
+        "id": "b7555d271557"
+      },
+      {
+        "course": 1,
+        "weekday": 1,
+        "discipline": "ДМиМЛ",
+        "kind": "lab",
+        "phase": "conflict",
+        "phaseInferred": false,
+        "ambiguities": [
+          "phase-conflict"
+        ],
+        "groupKeys": [
+          "1-10-А",
+          "1-2-Б"
+        ],
+        "groups": [
+          {
+            "group": "2",
+            "subgroup": "Б",
+            "stream": "S1",
+            "department": "D1"
+          },
+          {
+            "group": "10",
+            "subgroup": "А",
+            "stream": "S2",
+            "department": "D2"
+          }
+        ],
+        "teachers": [
+          "T3"
+        ],
+        "roomRaw": "ГК 438 / ФМО 1008",
+        "building": "ГК",
+        "roomNumber": "438",
+        "rooms": [
+          "ГК 438",
+          "ФМО 1008"
+        ],
+        "bounds": {
+          "from": null,
+          "to": null
+        },
+        "explicitDates": [],
+        "start": null,
+        "end": null,
+        "altTime": null,
+        "id": "edba6e63817d"
+      }
+    ],
+    "schemaVersion": 1,
+    "contentHash": "f2f6b4c3afd577ac4833424408a9e4c85050dbeac508007458295f5cc8f2a4c7",
+    "generatedAt": "2026-09-01T00:00:00Z",
+    "bells": [
+      {
+        "pair": 1,
+        "start": "08:15",
+        "end": "09:40"
+      },
+      {
+        "pair": 2,
+        "start": "09:50",
+        "end": "11:15"
+      },
+      {
+        "pair": 3,
+        "start": "11:25",
+        "end": "12:50"
+      },
+      {
+        "pair": 4,
+        "start": "13:15",
+        "end": "14:40"
+      },
+      {
+        "pair": 5,
+        "start": "14:50",
+        "end": "16:15"
+      },
+      {
+        "pair": 6,
+        "start": "16:25",
+        "end": "17:50"
+      },
+      {
+        "pair": 7,
+        "start": "18:10",
+        "end": "19:35"
+      },
+      {
+        "pair": 8,
+        "start": "19:45",
+        "end": "21:10"
+      }
+    ],
+    "syncWarnings": [],
+    "facets": {
+      "courses": [
+        1,
+        2
+      ],
+      "groups": [
+        "2",
+        "10"
+      ],
+      "subgroups": [
+        "А",
+        "Б"
+      ],
+      "streams": [
+        "S1",
+        "S2"
+      ],
+      "departments": [
+        "D1",
+        "D2"
+      ],
+      "teachers": [
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "disciplines": [
+        "Ёмкость",
+        "АГ",
+        "Англ. Яз",
+        "Англ.Яз",
+        "ДМиМЛ",
+        "МА"
+      ],
+      "kinds": [
+        "lab",
+        "lecture",
+        "practice"
+      ],
+      "buildings": [
+        "ГК",
+        "Другое",
+        "ФМО"
+      ],
+      "rooms": [
+        "ГК 438",
+        "ФМО 1008"
+      ]
+    }
+  },
+  "diff": {
+    "previousHash": null,
+    "currentHash": "f2f6b4c3afd577ac4833424408a9e4c85050dbeac508007458295f5cc8f2a4c7",
+    "generatedAt": "2026-09-01T00:00:00Z",
+    "added": [],
+    "removed": [],
+    "changed": []
+  },
+  "version": {
+    "schemaVersion": 1,
+    "contentHash": "f2f6b4c3afd577ac4833424408a9e4c85050dbeac508007458295f5cc8f2a4c7",
+    "generatedAt": "2026-09-01T00:00:00Z",
+    "slotCount": 6,
+    "diffCount": 0
+  }
+}

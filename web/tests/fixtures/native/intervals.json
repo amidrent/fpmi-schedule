@@ -1,0 +1,6 @@
+[
+  { "id": "7fde56031ce1", "start": "14:30", "end": "15:50", "timed": true, "leadMinutes": 10, "alarm": "14:20" },
+  { "id": "b7555d271557", "start": "14:50", "end": null, "timed": false, "leadMinutes": 10, "alarm": null },
+  { "id": "2a8e47945ad7", "start": "08:15", "end": "09:40", "timed": true, "leadMinutes": 5, "alarm": "08:10" },
+  { "id": "edba6e63817d", "start": null, "end": null, "timed": false, "leadMinutes": 15, "alarm": null }
+]
