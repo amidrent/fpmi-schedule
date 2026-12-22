@@ -2,6 +2,15 @@ name: Android APK
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish signed fpmi-schedule.apk directly to GitHub Releases'
+        type: boolean
+        default: false
+      prerelease:
+        description: 'Mark GitHub Release as pre-release'
+        type: boolean
+        default: false
   pull_request:
   push:
     branches: [main]
@@ -125,3 +134,46 @@ jobs:
           path: ${{ runner.temp }}/fpmi-schedule.apk
           if-no-files-found: error
           retention-days: 14
+
+  # Separate job with contents:write solely to attach the verified bare APK to a GitHub Release.
+  release:
+    needs: sign
+    if: >-
+      github.repository == 'amidrent/fpmi-schedule' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.event_name == 'workflow_dispatch' && inputs.publish_release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: fpmi-schedule-android-apk
+          path: ${{ runner.temp }}
+      - name: Publish GitHub Release with direct fpmi-schedule.apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./web/package.json').version")
+          tag="v${version}"
+          apk="${RUNNER_TEMP}/fpmi-schedule.apk"
+          test -s "$apk"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release ${tag} already exists; bump web/package.json version first." >&2
+            exit 1
+          fi
+          flags=()
+          if [[ "$PRERELEASE" == 'true' ]]; then
+            flags+=(--prerelease)
+          else
+            flags+=(--latest)
+          fi
+          gh release create "$tag" "$apk" \
+            --target "${GITHUB_SHA}" \
+            --title "Расписание ФПМИ БГУ ${tag}" \
+            --generate-notes \
+            "${flags[@]}"
