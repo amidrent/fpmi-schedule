@@ -8,9 +8,9 @@ const mirror = 'https://mirror.example.org/schedule/'
 afterEach(() => vi.unstubAllEnvs())
 
 describe('public build input', () => {
-  it('ships one Pages root, no OTA, and independent release and public-site directories', () => {
+  it('ships one Pages root, signed Pages OTA manifest, and independent release and public-site directories', () => {
     expect(endpoints()).toEqual(config)
-    expect(config).toEqual({ dataBases: [pages], otaManifestUrls: [], shareBaseUrl: pages,
+    expect(config).toEqual({ dataBases: [pages], otaManifestUrls: [`${pages}ota/ota-manifest.json`], shareBaseUrl: pages,
       releasesUrl: 'https://github.com/amidrent/fpmi-schedule/releases/' })
   })
   it('normalizes directories, deduplicates in order and keeps full manifest paths', () => {

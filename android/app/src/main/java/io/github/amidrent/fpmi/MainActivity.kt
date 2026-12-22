@@ -1,6 +1,5 @@
 package io.github.amidrent.fpmi
 
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -101,11 +100,8 @@ class MainActivity : BridgeActivity() {
         })
     }
 
-    @SuppressLint("DiscouragedApi") // The optional resource is intentionally absent in unsigned/disabled builds.
-    private fun pinnedKey(): ByteArray? {
-        val id = resources.getIdentifier("ota_public_key", "raw", packageName)
-        return if (id == 0) null else resources.openRawResource(id).use { it.readBytes() }
-    }
+    private fun pinnedKey(): ByteArray =
+        resources.openRawResource(R.raw.ota_public_key).use { it.readBytes() }
 
     @Suppress("DEPRECATION") // versionCode is bounded to 999999999; works on API 24.
     private fun prepare() {

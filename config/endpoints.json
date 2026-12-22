@@ -1,6 +1,6 @@
 {
   "dataBases": ["https://amidrent.github.io/fpmi-schedule/"],
-  "otaManifestUrls": [],
+  "otaManifestUrls": ["https://amidrent.github.io/fpmi-schedule/ota/ota-manifest.json"],
   "releasesUrl": "https://github.com/amidrent/fpmi-schedule/releases/",
   "shareBaseUrl": "https://amidrent.github.io/fpmi-schedule/"
 }
